@@ -10,14 +10,13 @@ import java.util.List;
 
 import static me.cortex.voxy.client.core.vk.VkUtil.check;
 import static org.lwjgl.system.MemoryStack.stackPush;
-import static org.lwjgl.vulkan.KHRPushDescriptor.VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
-import static org.lwjgl.vulkan.KHRPushDescriptor.vkCmdPushDescriptorSetKHR;
 import static org.lwjgl.vulkan.VK10.*;
 
 //Unified pipeline wrapper for the pure-VK path: an explicit binding table
-// (set 0, push descriptors — required by MC 26.2's own Vulkan backend, so
-// always present on an adopted device), an optional push-constant range, and
-// either a compute stage or a vert+frag pair with dynamic rendering.
+// (set 0, ordinary descriptor sets — Minecraft's device does not enable
+// VK_KHR_push_descriptor, so vkCreateDescriptorSetLayout rejects the push
+// flag), an optional push-constant range, and either a compute stage or a
+// vert+frag pair with classic render passes.
 //
 //Binding numbers mirror the (possibly remapped) layout(binding=N) declarations
 // of the VK shader variants; see assets/voxy/shaders/lod/vk/.
@@ -39,6 +38,15 @@ public final class VkShaderPipeline {
     private final long[] modules;
     private final boolean compute;
     private final int pushStages;
+    private final List<Binding> bindings;
+
+    //A bounded ring of descriptor sets: every Binder.push() takes the next set,
+    //writes it and binds it. Reuse after RING_SETS pushes is many frames away,
+    //so a set is never rewritten while the GPU still reads it in practice.
+    private static final int RING_SETS = 4096;
+    private final List<Long> pools = new ArrayList<>();
+    private long[] ring;
+    private int nextSet;
 
     public record Binding(int binding, int type) {}
 
@@ -53,6 +61,7 @@ public final class VkShaderPipeline {
         this.ctx = ctx;
         this.compute = true;
         this.pushStages = VK_SHADER_STAGE_COMPUTE_BIT;
+        this.bindings = List.copyOf(bindings);
         var vctx = ctx.vk();
         try (MemoryStack stack = stackPush()) {
             long module = createModule(vctx, ShadercCompiler.compile(computeGlsl, ShaderType.COMPUTE, name), stack);
@@ -103,6 +112,7 @@ public final class VkShaderPipeline {
         this.ctx = ctx;
         this.compute = false;
         this.pushStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        this.bindings = List.copyOf(d.bindings);
         var vctx = ctx.vk();
         try (MemoryStack stack = stackPush()) {
             long vertModule = createModule(vctx, ShadercCompiler.compile(d.vertGlsl, ShaderType.VERTEX, d.name + ".vert"), stack);
@@ -216,7 +226,6 @@ public final class VkShaderPipeline {
             lb.get(i).binding(b.binding()).descriptorType(b.type()).descriptorCount(1).stageFlags(stages);
         }
         var dslci = VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
-                .flags(VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR)
                 .pBindings(lb);
         var pDsl = stack.mallocLong(1);
         check(vkCreateDescriptorSetLayout(vctx.device, dslci, null, pDsl), "vkCreateDescriptorSetLayout");
@@ -287,13 +296,21 @@ public final class VkShaderPipeline {
         }
 
         public void push(VkCommandBuffer cmd) {
+            if (this.writes.isEmpty()) return;
+            long set = this.owner.allocateSet();
             var buf = VkWriteDescriptorSet.calloc(this.writes.size(), this.stack);
             for (int i = 0; i < this.writes.size(); i++) {
-                buf.put(i, this.writes.get(i));
+                var write = VkWriteDescriptorSet.calloc(this.stack).sType$Default()
+                        .dstSet(set).dstBinding(this.writes.get(i).dstBinding())
+                        .descriptorType(this.writes.get(i).descriptorType())
+                        .descriptorCount(1).pBufferInfo(this.writes.get(i).pBufferInfo())
+                        .pImageInfo(this.writes.get(i).pImageInfo());
+                buf.put(i, write);
             }
-            vkCmdPushDescriptorSetKHR(cmd,
+            vkUpdateDescriptorSets(this.owner.ctx.vk().device, buf, null);
+            vkCmdBindDescriptorSets(cmd,
                     this.owner.compute ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS,
-                    this.owner.pipelineLayout, 0, buf);
+                    this.owner.pipelineLayout, 0, this.stack.longs(set), null);
         }
 
         @Override
@@ -302,8 +319,58 @@ public final class VkShaderPipeline {
         }
     }
 
+    /** Next descriptor set of the ring, allocated on first use. */
+    private long allocateSet() {
+        if (this.ring == null) this.createRing();
+        long set = this.ring[this.nextSet];
+        this.nextSet = (this.nextSet + 1) % this.ring.length;
+        return set;
+    }
+
+    private void createRing() {
+        var vctx = this.ctx.vk();
+        int[] types = {T_UBO, T_SSBO, T_SAMPLER, T_IMAGE};
+        int[] counts = new int[types.length];
+        for (var b : this.bindings) {
+            for (int i = 0; i < types.length; i++) {
+                if (types[i] == b.type()) counts[i]++;
+            }
+        }
+        try (var stack = stackPush()) {
+            int kinds = 0;
+            for (int c : counts) if (c != 0) kinds++;
+            var sizes = VkDescriptorPoolSize.calloc(Math.max(1, kinds), stack);
+            int sizeIndex = 0;
+            for (int i = 0; i < types.length; i++) {
+                if (counts[i] != 0) {
+                    sizes.get(sizeIndex++).type(types[i]).descriptorCount(counts[i] * RING_SETS);
+                }
+            }
+            var pci = VkDescriptorPoolCreateInfo.calloc(stack).sType$Default()
+                    .maxSets(RING_SETS).pPoolSizes(kinds == 0 ? sizes.position(0).limit(0) : sizes);
+            var pPool = stack.mallocLong(1);
+            check(vkCreateDescriptorPool(vctx.device, pci, null, pPool), "vkCreateDescriptorPool");
+            this.pools.add(pPool.get(0));
+
+            var layouts = stack.mallocLong(RING_SETS);
+            for (int i = 0; i < RING_SETS; i++) layouts.put(i, this.descriptorSetLayout);
+            layouts.flip();
+            var ai = VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
+                    .descriptorPool(pPool.get(0)).pSetLayouts(layouts);
+            var pSets = stack.mallocLong(RING_SETS);
+            check(vkAllocateDescriptorSets(vctx.device, ai, pSets), "vkAllocateDescriptorSets");
+            this.ring = new long[RING_SETS];
+            for (int i = 0; i < RING_SETS; i++) this.ring[i] = pSets.get(i);
+        }
+    }
+
     public void free() {
         var device = this.ctx.vk().device;
+        for (long pool : this.pools) {
+            vkDestroyDescriptorPool(device, pool, null);
+        }
+        this.pools.clear();
+        this.ring = null;
         vkDestroyPipeline(device, this.pipeline, null);
         vkDestroyPipelineLayout(device, this.pipelineLayout, null);
         //descriptorSetLayout is interned (shared across pipelines with identical
