@@ -2,9 +2,13 @@
 #import <voxy:lod/lighting.glsl>
 //Common utility functions for decoding and operating on quads
 
-//How far a water quad grows past its cells, in cell units. Small enough not to move
-//a visible edge, big enough that two neighbours overlap instead of leaving a crack.
-#define FLUID_EDGE_EPSILON 0.5
+//How far a water quad grows past its cells, in cell units. Measured on the ocean,
+//dark pixels in the far water: no growth 218, 0.02 -> 197, 0.25 -> 108, 0.5 -> 6 in
+//the view from above but 86 at eye level, against 13 at 0.25. A wider overlap closes
+//more joins but blends the water twice there, and that darkens the sheet where
+//bright sky is behind it. 0.25 is the widest growth that stays clear at eye level.
+//The growth is also applied to the texture, so the tile keeps its one cell.
+#define FLUID_EDGE_EPSILON 0.25
 
 vec3 swizzelDataAxis(uint axis, vec3 data) {
     return mix(mix(data.zxy,data.xzy,bvec3(axis==0)),data,bvec3(axis==1));
