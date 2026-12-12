@@ -268,6 +268,37 @@ for one section, up to `translucent=39 doubleSided=167` at 64-block detail. The
 report had `translucent=11 doubled=9` and up to `translucent=64 doubled=131`, so
 the same range, and no section shows a quad counted twice.
 
+### Two switches for a machine we cannot test
+
+Both are off by default, read once at startup, and change nothing when absent.
+
+* `-Dvoxy.debugWaterAlpha=<0..255>` forces the alpha of the fluid pixels in the
+  baked model texture (`ModelFactory.processTextureBakeResult`, just before
+  `MipGen.putTextures` writes that texture into the upload buffer). Water's 180
+  comes from there, so a low value makes water much more clear when blending
+  works, and changes nothing when the driver ignores the blend.
+* `-Dvoxy.debugWaterNoBlend=true` drops `blend` from the translucent terrain
+  pipeline (`VkTerrainRenderer`), so water turns solid where that pass reaches
+  the screen. If the frame does not change at all, that pass is not drawn.
+
+Both were tried here in the seed world, the same pose every time (53.9 / 250 /
+708.4, pitch -80, so the whole frame is LOD water), each run with one flag:
+
+| run | frame centre | mean difference from the run without flags |
+| --- | --- | --- |
+| no flag | (127,172,255) | 0 |
+| `debugWaterAlpha=40` | (143,188,255) | 1/255 |
+| `debugWaterNoBlend=true` | (143,188,255) | 1/255 |
+
+So both switches reach the picture, but they gave the same frame, and that is
+worth knowing before reading a report: on this machine a low alpha and no blend
+look alike, so a change does not tell which of the two caused it. Only "no change
+at all" is a clean answer, and it means the water is not drawn by that pass.
+
+Both switches only touch LOD water past the vanilla render distance. The water
+right below the camera stays vanilla, so a test has to look at the far part of
+the water, not at the near part.
+
 Still unverified: the same scene on the reporting machine, and the LOD levels
 past 5, which a render distance of 3 or 5 does not reach.
 
