@@ -247,17 +247,24 @@ public class VkTerrainRenderer {
         var translucentDefs = VkShaderSource.defs().props(this.properties)
                 .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
                 .def("TRANSLUCENT");
-        if (DEBUG_TRANSLUCENT_TINT != null) {
+        //The tint must reach THIS shader, not only the log: the old switch carries
+        //its own r,g,b, the shared -Dvoxy.debugPassTint=translucent uses magenta.
+        int[] translucentTint = DEBUG_TRANSLUCENT_TINT;
+        if (translucentTint == null && VoxyDebugPassTint.enabled(VoxyDebugPassTint.Pass.TRANSLUCENT)) {
+            var pass = VoxyDebugPassTint.Pass.TRANSLUCENT;
+            translucentTint = new int[] {pass.r, pass.g, pass.b};
+        }
+        if (translucentTint != null) {
             //The shader builds the colour literal from these three values, so the
             //flag needs no uniform and no extra binding.
             translucentDefs.def("VOXY_DEBUG_TRANSLUCENT_TINT")
                     .def("VOXY_DEBUG_TRANSLUCENT_TINT_RGB",
-                            DEBUG_TRANSLUCENT_TINT[0] + ".0, " + DEBUG_TRANSLUCENT_TINT[1] + ".0, "
-                                    + DEBUG_TRANSLUCENT_TINT[2] + ".0");
+                            translucentTint[0] + ".0, " + translucentTint[1] + ".0, "
+                                    + translucentTint[2] + ".0");
             if (!debugTintLogged) {
                 debugTintLogged = true;
-                Logger.info("Voxy debug: translucent pass painted " + DEBUG_TRANSLUCENT_TINT[0] + ","
-                        + DEBUG_TRANSLUCENT_TINT[1] + "," + DEBUG_TRANSLUCENT_TINT[2]);
+                Logger.info("Voxy debug: translucent pass painted " + translucentTint[0] + ","
+                        + translucentTint[1] + "," + translucentTint[2]);
             }
         }
         var translucent = new VkShaderPipeline.GfxDesc();
@@ -280,7 +287,10 @@ public class VkTerrainRenderer {
         translucent.stencilTestEqual1 = true;
         translucent.bindings = bindings;
         this.terrainTranslucent = new VkShaderPipeline(this.ctx, translucent);
-        VoxyDebugPassTint.painted(VoxyDebugPassTint.Pass.TRANSLUCENT);
+        //Only claim the pass is painted when the define really is in the shader.
+        if (translucentTint != null) {
+            VoxyDebugPassTint.painted(VoxyDebugPassTint.Pass.TRANSLUCENT);
+        }
 
         this.pipelineColorFormat = cf;
         this.pipelineDepthFormat = df;

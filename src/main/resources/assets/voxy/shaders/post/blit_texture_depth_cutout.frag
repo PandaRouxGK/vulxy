@@ -45,7 +45,16 @@ float projDepth(vec3 pos) {
 void main() {
     float depth = texture(depthTex, UV.xy).r;
     if (depth == 0.0f || depth == 1.0f) {
+        #ifdef VOXY_DEBUG_HOLE_TINT
+        //-Dvoxy.debugPassTint=hole: Voxy has no depth at this pixel, so nothing
+        // of Voxy's is on screen here. Paint it cyan and write no depth. Without
+        // this the early discard hid the case, and a pixel Voxy never drew looked
+        // exactly like a pixel Voxy drew in its own colour.
+        colour = vec4(0.0, 1.0, 1.0, 1.0);
+        return;
+        #else
         discard;
+        #endif
     }
 
     vec3 point = rev3d(vec3(UV.xy, depth));
