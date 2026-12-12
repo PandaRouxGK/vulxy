@@ -76,6 +76,29 @@ public class VkTerrainRenderer {
     private VkShaderPipeline terrainTranslucent;
     private int pipelineColorFormat = -1, pipelineDepthFormat = -1;
     private static final boolean DEBUG_WATER_NO_BLEND = Boolean.getBoolean("voxy.debugWaterNoBlend");
+    //-Dvoxy.debugTranslucentTint=r,g,b paints every fragment of the translucent
+    // terrain pass a flat colour. Magenta where the old blue was means this pass
+    // draws that water and the fault is in its colour or alpha; no magenta means
+    // the blue comes from another pass. Null (the default) keeps the normal path.
+    private static final int[] DEBUG_TRANSLUCENT_TINT = parseDebugTint(System.getProperty("voxy.debugTranslucentTint"));
+    private static boolean debugTintLogged = false;
+
+    private static int[] parseDebugTint(String value) {
+        if (value == null) return null;
+        String[] parts = value.split(",");
+        try {
+            if (parts.length == 3) {
+                return new int[] {
+                        Math.clamp(Integer.parseInt(parts[0].trim()), 0, 255),
+                        Math.clamp(Integer.parseInt(parts[1].trim()), 0, 255),
+                        Math.clamp(Integer.parseInt(parts[2].trim()), 0, 255)};
+            }
+        } catch (NumberFormatException ignored) {
+            //fall through to the warning
+        }
+        Logger.warn("Voxy debug: voxy.debugTranslucentTint needs r,g,b in 0..255, ignoring '" + value + "'");
+        return null;
+    }
 
     public VkTerrainRenderer(VkFrameCtx ctx, VkUploadStream uploadStream, VkDownloadStream downloadStream,
                              RenderProperties properties, VkSectionGeometryData geometry, VkModelStore modelStore) {
@@ -191,12 +214,26 @@ public class VkTerrainRenderer {
         opaque.bindings = bindings;
         this.terrainOpaque = new VkShaderPipeline(this.ctx, opaque);
 
+        var translucentDefs = VkShaderSource.defs().props(this.properties)
+                .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
+                .def("TRANSLUCENT");
+        if (DEBUG_TRANSLUCENT_TINT != null) {
+            //The shader builds the colour literal from these three values, so the
+            //flag needs no uniform and no extra binding.
+            translucentDefs.def("VOXY_DEBUG_TRANSLUCENT_TINT")
+                    .def("VOXY_DEBUG_TRANSLUCENT_TINT_RGB",
+                            DEBUG_TRANSLUCENT_TINT[0] + ".0, " + DEBUG_TRANSLUCENT_TINT[1] + ".0, "
+                                    + DEBUG_TRANSLUCENT_TINT[2] + ".0");
+            if (!debugTintLogged) {
+                debugTintLogged = true;
+                Logger.info("Voxy debug: translucent pass painted " + DEBUG_TRANSLUCENT_TINT[0] + ","
+                        + DEBUG_TRANSLUCENT_TINT[1] + "," + DEBUG_TRANSLUCENT_TINT[2]);
+            }
+        }
         var translucent = new VkShaderPipeline.GfxDesc();
         translucent.name = "terrain-translucent";
         translucent.vertGlsl = vert;
-        translucent.fragGlsl = VkShaderSource.load("voxy:lod/gl46/quads.frag", VkShaderSource.defs().props(this.properties)
-                .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
-                .def("TRANSLUCENT").build());
+        translucent.fragGlsl = VkShaderSource.load("voxy:lod/gl46/quads.frag", translucentDefs.build());
         translucent.colorFormat = cf;
         translucent.depthFormat = df;
         translucent.stencilFormat = df;

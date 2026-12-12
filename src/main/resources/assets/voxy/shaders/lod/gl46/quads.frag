@@ -216,6 +216,13 @@ void main() {
     outColour = vec4(float(hash&15u)/15, float((hash>>4)&15u)/15, float((hash>>8)&15u)/15, 0);
     #endif
 
+    #if defined(TRANSLUCENT) && defined(VOXY_DEBUG_TRANSLUCENT_TINT)
+    //-Dvoxy.debugTranslucentTint=r,g,b: a flat colour replaces the baked texture
+    // on this pass only. Magenta where the water was proves that the pass draws
+    // it; no magenta proves the blue comes from somewhere else.
+    outColour = vec4(VOXY_DEBUG_TRANSLUCENT_TINT_RGB, 1.0);
+    #endif
+
     #else
     uint modelId = getModelId();
     BlockModel model = modelData[modelId];
