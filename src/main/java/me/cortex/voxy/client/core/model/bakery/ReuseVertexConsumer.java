@@ -102,15 +102,24 @@ public final class ReuseVertexConsumer implements VertexConsumer {
 
     public ReuseVertexConsumer quad(BakedQuad quad, boolean forceSolid) {
         int meta = 0;
-        meta |= forceSolid?0:(quad.materialInfo().layer()!=ChunkSectionLayer.SOLID?1:0);//has discard
-        meta |= quad.materialInfo().isTinted()?4:0;//has tinting
+        var materialInfo = quad.materialInfo();
+        if (materialInfo != null) {
+            meta |= forceSolid?0:(materialInfo.layer()!=ChunkSectionLayer.SOLID?1:0);//has discard
+            meta |= materialInfo.isTinted()?4:0;//has tinting
+        }
         return this.quad(quad, meta);
     }
 
     public ReuseVertexConsumer quad(BakedQuad quad, int metadata) {
-        //TODO: FIXME: this is wrong, e.g. stuff becomes conditionally shaded, e.g. the shade comes from the override pretty sure
-        this.anyShaded |= quad.materialInfo().shadeDirectionOverride() == null;
-        this.anyDarkendTex |= quad.materialInfo().sprite().contents().mipmapStrategy == MipmapStrategy.DARK_CUTOUT;
+        //26.4 emits fluid quads without a material info, so null-check it instead of
+        // letting the bakery thread throw.
+        var materialInfo = quad.materialInfo();
+        if (materialInfo != null) {
+            //TODO: FIXME: this is wrong, e.g. stuff becomes conditionally shaded, e.g. the shade comes from the override pretty sure
+            this.anyShaded |= materialInfo.shadeDirectionOverride() == null;
+            var sprite = materialInfo.sprite();
+            this.anyDarkendTex |= sprite != null && sprite.contents().mipmapStrategy == MipmapStrategy.DARK_CUTOUT;
+        }
         this.ensureCanPut();
         for (int i = 0; i < 4; i++) {
             var pos = quad.position(i);
