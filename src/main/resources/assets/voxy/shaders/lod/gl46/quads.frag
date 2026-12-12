@@ -223,6 +223,11 @@ void main() {
     outColour = vec4(VOXY_DEBUG_TRANSLUCENT_TINT_RGB, 1.0);
     #endif
 
+    #if defined(VOXY_DEBUG_OPAQUE_TINT)
+    //-Dvoxy.debugOpaqueTint=true: same idea for the opaque pass, in green.
+    outColour = vec4(0.0, 1.0, 0.0, 1.0);
+    #endif
+
     #else
     uint modelId = getModelId();
     BlockModel model = modelData[modelId];

@@ -81,6 +81,9 @@ public class VkTerrainRenderer {
     // draws that water and the fault is in its colour or alpha; no magenta means
     // the blue comes from another pass. Null (the default) keeps the normal path.
     private static final int[] DEBUG_TRANSLUCENT_TINT = parseDebugTint(System.getProperty("voxy.debugTranslucentTint"));
+    //-Dvoxy.debugOpaqueTint=true paints the opaque pass green, so a frame shows
+    // which of the two terrain passes draws a given surface.
+    private static final boolean DEBUG_OPAQUE_TINT = Boolean.getBoolean("voxy.debugOpaqueTint");
     private static boolean debugTintLogged = false;
 
     private static int[] parseDebugTint(String value) {
@@ -202,6 +205,7 @@ public class VkTerrainRenderer {
         opaque.vertGlsl = vert;
         opaque.fragGlsl = VkShaderSource.load("voxy:lod/gl46/quads.frag", VkShaderSource.defs().props(this.properties)
                 .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
+                .defIf("VOXY_DEBUG_OPAQUE_TINT", DEBUG_OPAQUE_TINT)
                 .build());
         opaque.colorFormat = cf;
         opaque.depthFormat = df;
