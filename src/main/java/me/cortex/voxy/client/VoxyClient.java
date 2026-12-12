@@ -23,7 +23,24 @@ import java.util.function.Function;
 public class VoxyClient implements ClientModInitializer {
     private static final HashSet<String> FREX = new HashSet<>();
     private static FileLock EXCLUSIVE_LOCK;
+    /** Logs the git commit baked into the jar, so a log names the build it ran. */
+    private static void logBuild() {
+        String sha = null;
+        try {
+            var container = FabricLoader.getInstance().getModContainer("voxy");
+            if (container.isPresent() && container.get().getMetadata().containsCustomValue("commit")) {
+                sha = container.get().getMetadata().getCustomValue("commit").getAsString();
+            }
+        } catch (Exception ignored) {
+            //a log line must never break the client
+        }
+        if (sha == null || sha.isBlank()) sha = "unknown";
+        if (sha.length() > 7) sha = sha.substring(0, 7);
+        Logger.info("Voxy build: " + sha);
+    }
+
     public static void initVoxyClient(GpuDevice device) {
+        logBuild();
         VoxyGraphicsBackend.initialize(device);
 
         if (VoxyGraphicsBackend.current() == VoxyGraphicsBackend.VULKAN) {
