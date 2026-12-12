@@ -6,6 +6,7 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.backend.opengl.GlTextureView;
 import me.cortex.voxy.client.VoxyClient;
 import me.cortex.voxy.client.core.IVoxyRenderSystemHolder;
+import me.cortex.voxy.client.core.VoxyTerrainRendering;
 import me.cortex.voxy.client.core.rendering.Viewport;
 import me.cortex.voxy.client.core.util.IrisUtil;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
@@ -65,6 +66,9 @@ public abstract class MixinDefaultChunkRenderer extends ShaderChunkRenderer {
         if (renderPass == DefaultTerrainRenderPasses.CUTOUT) {
             var renderer = IVoxyRenderSystemHolder.getNullable();
             if (renderer != null) {
+                //On Vulkan the frame is recorded once Minecraft closes the terrain pass.
+                VoxyTerrainRendering.capture(matrices, camera.x, camera.y, camera.z);
+                if (renderer.isVulkanBackend()) return;
                 Viewport<?> viewport = null;
                 var target = renderPass.getTarget();
                 if (IrisUtil.USED_IRIS_VIEWPORT) {

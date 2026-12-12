@@ -15,6 +15,7 @@
     "minecraft.MixinVulkanRenderPass",
     "minecraft.MixinLevelExtractor",
     "minecraft.MixinLevelRenderer",
+    "minecraft.MixinTerrainRenderPasses",
     "minecraft.MixinRenderSystem",
     "minecraft.MixinVulkanDevice",
     "minecraft.session.MixinClientPacketListener",

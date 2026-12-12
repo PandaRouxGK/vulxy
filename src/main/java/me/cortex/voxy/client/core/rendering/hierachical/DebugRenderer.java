@@ -1,5 +1,7 @@
 package me.cortex.voxy.client.core.rendering.hierachical;
 
+import me.cortex.voxy.client.core.rendering.util.AbstractUploadStream;
+
 import me.cortex.voxy.client.core.gl.GlBuffer;
 import me.cortex.voxy.client.core.gl.GlVertexArray;
 import me.cortex.voxy.client.core.gl.shader.Shader;
@@ -37,7 +39,7 @@ public class DebugRenderer {
     private final GlBuffer drawBuffer = new GlBuffer(1024).zero();
 
     private void uploadUniform(Viewport<?> viewport) {
-        long ptr = UploadStream.INSTANCE.upload(this.uniformBuffer, 0, 1024);
+        long ptr = AbstractUploadStream.INSTANCE().upload(this.uniformBuffer, 0, 1024);
         int sx = Mth.floor(viewport.cameraX)>>5;
         int sy = Mth.floor(viewport.cameraY)>>5;
         int sz = Mth.floor(viewport.cameraZ)>>5;
@@ -57,7 +59,7 @@ public class DebugRenderer {
 
     public void render(Viewport<?> viewport, GlBuffer nodeData, GlBuffer nodeList) {
         this.uploadUniform(viewport);
-        UploadStream.INSTANCE.commit();
+        AbstractUploadStream.INSTANCE().commit();
 
         this.setupShader.bind();
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, this.drawBuffer.id);
@@ -69,7 +71,7 @@ public class DebugRenderer {
         this.debugShader.bind();
         glBindVertexArray(GlVertexArray.STATIC_VAO);
         glBindBuffer(GL_DRAW_INDIRECT_BUFFER, this.drawBuffer.id);
-        GL15.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, SharedIndexBuffer.INSTANCE_BYTE.id());
+        GL15.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, SharedIndexBuffer.INSTANCE_BYTE().id());
         glBindBufferBase(GL_UNIFORM_BUFFER, 0, this.uniformBuffer.id);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, nodeData.id);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, nodeList.id);

@@ -1,11 +1,16 @@
 package me.cortex.voxy.client.core;
 
+import me.cortex.voxy.client.core.rendering.util.AbstractDownloadStream;
+
+import me.cortex.voxy.client.core.rendering.util.AbstractUploadStream;
+
 import com.mojang.renderpearl.backend.opengl.GlConst;
 import me.cortex.voxy.client.core.gl.GlState;
 import me.cortex.voxy.client.TimingStatistics;
 import me.cortex.voxy.client.VoxyClient;
 import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.client.core.gl.GlBuffer;
+import me.cortex.voxy.client.core.rendering.IRenderList;
 import me.cortex.voxy.client.core.gl.GlTexture;
 import me.cortex.voxy.client.core.model.ModelBakerySubsystem;
 import me.cortex.voxy.client.core.rendering.RenderDistanceTracker;
@@ -56,6 +61,10 @@ import static org.lwjgl.opengl.GL43C.GL_SHADER_STORAGE_BUFFER_BINDING;
 public class VoxyRenderSystem {
     private final WorldEngine worldIn;
 
+    //Non-null exactly when Minecraft runs on Vulkan: every GL member below stays null and
+    //the whole render path is the Vulkan core.
+    public final @Nullable me.cortex.voxy.client.core.vk.render.VkRenderCore vkCore;
+
     private final ModelBakerySubsystem modelService;
     private final RenderGenerationService renderGen;
     private final IGeometryData geometryData;
@@ -82,6 +91,27 @@ public class VoxyRenderSystem {
     }
 
     public VoxyRenderSystem(WorldEngine world, ServiceManager sm) {
+        //When Minecraft itself renders through Vulkan there is no GL context at all, so the
+        //entire renderer is the Vulkan core and no GL class may be touched.
+        if (me.cortex.voxy.client.core.backend.VoxyGraphicsBackend.usesNativeVulkanRenderer()) {
+            this.worldIn = world;
+            this.vkCore = new me.cortex.voxy.client.core.vk.render.VkRenderCore(world, sm);
+            this.visbleSectionStream = this.vkCore.getVisibleSectionStream();
+            this.modelService = null;
+            this.renderGen = null;
+            this.geometryData = null;
+            this.nodeManager = null;
+            this.nodeCleaner = null;
+            this.traversal = null;
+            this.renderDistanceTracker = null;
+            this.boundOutlineRenderer = null;
+            this.viewportSelector = null;
+            this.pipeline = null;
+            this.properties = null;
+            this.geoRef = null;
+            return;
+        }
+        this.vkCore = null;
         //Keep the world loaded, NOTE: this is done FIRST, to keep and ensure that even if the rest of loading takes more
         // than timeout, we keep the world acquired
         world.acquireRef();
@@ -109,7 +139,7 @@ public class VoxyRenderSystem {
             this.worldIn = world;
 
             this.properties = RenderProperties.getRenderProperties();
-            this.visbleSectionStream = new StreamedBoundStore();
+            this.visbleSectionStream = new StreamedBoundStore(GlBuffer::new);
             var backendFactory = getRenderBackendFactory();
             {
                 this.modelService = new ModelBakerySubsystem(world.getMapper());
@@ -125,7 +155,7 @@ public class VoxyRenderSystem {
                     this.geoRef = null;
                 }
 
-                this.nodeManager = new AsyncNodeManager(1 << 21, this.geometryData, this.renderGen);
+                this.nodeManager = new AsyncNodeManager(1 << 21, this.geometryData, this.renderGen, new me.cortex.voxy.client.core.rendering.hierachical.GlNodeGpuOps());
                 this.nodeCleaner = new NodeCleaner(this.nodeManager);
                 this.traversal = new HierarchicalOcclusionTraverser(this.nodeManager, this.nodeCleaner, this.renderGen);
 
@@ -188,6 +218,7 @@ public class VoxyRenderSystem {
 
 
     public Viewport<?> setupViewport(Matrix4fc vanillaProjection, Matrix4fc modelView, FogParameters fogParameters, int width, int height, double cameraX, double cameraY, double cameraZ) {
+        if (this.vkCore != null) return null;//the Vulkan core renders through its own hook
         var viewport = this.getViewport();
         if (viewport == null) {
             return null;
@@ -244,6 +275,7 @@ public class VoxyRenderSystem {
 
 
     public void renderOpaque(Viewport<?> viewport, int sourceDepthTexture, int sourceColourTexture) {
+        if (this.vkCore != null) return;//the Vulkan core renders through its own hook
         if (viewport == null) {
             return;
         }
@@ -322,7 +354,7 @@ public class VoxyRenderSystem {
         //As much dynamic runtime stuff here
         {
             //Tick upload stream (this is ok to do here as upload ticking is just memory management)
-            UploadStream.INSTANCE.tick();
+            AbstractUploadStream.INSTANCE().tick();
 
             while (this.renderDistanceTracker.setCenterAndProcess(viewport.cameraX, viewport.cameraZ) && VoxyClient.isFrexActive());//While FF is active, run until everything is processed
             TimingStatistics.H.start();
@@ -465,6 +497,17 @@ public class VoxyRenderSystem {
         ).mulLocal(makeProjectionMatrix(nearVoxy, 16*3000));
     }*/
 
+    /** Near plane Voxy uses for its own projection; the Vulkan core asks for the same value. */
+    public static float getNearPlane() {
+        float near = getVanillaRenderDistance() <= 32.0f ? 8f : 16f;
+        return VoxyClient.disableSodiumChunkRender() ? 0.1f : near;
+    }
+
+    /** Projection Voxy renders the LODs with, from the vanilla projection at the standard far plane. */
+    public static Matrix4f computeProjectionMat(RenderProperties properties, Matrix4fc base) {
+        return computeProjectionMat(properties, base, getNearPlane(), 16 * 3000);
+    }
+
     private static Matrix4f computeProjectionMat(RenderProperties properties, Matrix4fc base, float nearPlane, float farPlane) {
 
         //this jank is to capture the extra crap they inject like viewbobbing
@@ -501,7 +544,7 @@ public class VoxyRenderSystem {
             return false;
         }
         //If frex is running we must tick everything to ensure correctness
-        UploadStream.INSTANCE.tick();
+        AbstractUploadStream.INSTANCE().tick();
         //Done here as is allows less gl state resetup
         this.modelService.tick(100_000_000);
         GL11.glFinish();
@@ -513,6 +556,7 @@ public class VoxyRenderSystem {
     }
 
     public Viewport<?> getViewport() {
+        if (this.vkCore != null) return null;
         if (IrisUtil.irisShadowActive()) {
             return null;
         }
@@ -520,6 +564,11 @@ public class VoxyRenderSystem {
     }
 
     public void addDebugInfo(List<String> debug) {
+        if (this.vkCore != null) {
+            debug.add("Voxy: " + me.cortex.voxy.client.core.vk.VulkanBackend.statusLine());
+            this.vkCore.addDebugInfo(debug);
+            return;
+        }
         debug.add("Buf [#/Mb]: [" + GlBuffer.getCount() + "/" + (GlBuffer.getTotalSize()/1_000_000) + "]");
         {
             this.modelService.addDebugData(debug);
@@ -538,8 +587,12 @@ public class VoxyRenderSystem {
     }
 
     public void shutdown() {
+        if (this.vkCore != null) {
+            this.vkCore.shutdown();
+            return;
+        }
         Logger.info("Flushing download stream");
-        DownloadStream.INSTANCE.flushWaitClear();
+        AbstractDownloadStream.INSTANCE().flushWaitClear();
         Logger.info("Shutting down rendering");
         try {
             //Cleanup callbacks
@@ -575,11 +628,15 @@ public class VoxyRenderSystem {
 
 
         Logger.info("Flushing download stream");
-        DownloadStream.INSTANCE.flushWaitClear();
+        AbstractDownloadStream.INSTANCE().flushWaitClear();
 
         //Release hold on the world
         this.worldIn.releaseRef();
         Logger.info("Render shutdown completed");
+    }
+
+    public boolean isVulkanBackend() {
+        return this.vkCore != null;
     }
 
     public WorldEngine getEngine() {

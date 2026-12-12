@@ -1,5 +1,7 @@
 package me.cortex.voxy.client.core.rendering.hierachical;
 
+import me.cortex.voxy.client.core.rendering.util.AbstractUploadStream;
+
 import it.unimi.dsi.fastutil.ints.IntConsumer;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.ints.IntSet;
@@ -1360,7 +1362,7 @@ public class NodeManager {
         if (this.nodeUpdates.isEmpty()) {
             return false;
         }
-        this.nodeUpdates.forEach((int i) -> this.nodeData.writeNode(UploadStream.INSTANCE.upload(nodeBuffer, i*16L, 16L), i));
+        this.nodeUpdates.forEach((int i) -> this.nodeData.writeNode(AbstractUploadStream.INSTANCE().upload(nodeBuffer, i*16L, 16L), i));
         this.nodeUpdates.clear();
         return true;
     }

@@ -1,5 +1,9 @@
 package me.cortex.voxy.client.core;
 
+import me.cortex.voxy.client.core.rendering.util.AbstractUploadStream;
+
+import me.cortex.voxy.client.core.rendering.util.AbstractDownloadStream;
+
 import me.cortex.voxy.client.RenderStatistics;
 import me.cortex.voxy.client.TimingStatistics;
 import me.cortex.voxy.client.VoxyClient;
@@ -208,7 +212,7 @@ public abstract class AbstractRenderPipeline extends TrackedObject {
 
             TimingStatistics.D.start();
             //Tick download stream
-            DownloadStream.INSTANCE.tick();
+            AbstractDownloadStream.INSTANCE().tick();
             TimingStatistics.D.stop();
 
             this.nodeManager.tick(this.traversal.getNodeBuffer(), this.nodeCleaner);

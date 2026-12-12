@@ -25,12 +25,12 @@ public class MixinWorld implements IWorldGetIdentifier {
                                        RegistryAccess registryManager,
                                        Holder<DimensionType> dimensionEntry,
                                        boolean isClient,
-                                       boolean debugWorld,
-                                       long seed,
                                        int maxChainedNeighborUpdates,
                                        CallbackInfo ci) {
         if (key != null) {
-            this.identifier = new WorldIdentifier(key, seed, dimensionEntry == null?null:dimensionEntry.unwrapKey().orElse(null));
+            //26.4 dropped the seed from the Level constructor and LevelData, and the client never
+            //receives it, so the biome seed is unknown here.
+            this.identifier = new WorldIdentifier(key, 0L, dimensionEntry == null?null:dimensionEntry.unwrapKey().orElse(null));
         } else {
             this.identifier = null;
         }

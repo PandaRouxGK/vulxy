@@ -1,6 +1,9 @@
 package me.cortex.voxy.client;
 
+import com.mojang.renderpearl.api.device.GpuDevice;
+import me.cortex.voxy.client.core.backend.VoxyGraphicsBackend;
 import me.cortex.voxy.client.core.gl.Capabilities;
+import me.cortex.voxy.client.core.vk.VulkanBackend;
 import me.cortex.voxy.client.core.rendering.util.SharedIndexBuffer;
 import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.commonImpl.VoxyCommon;
@@ -20,7 +23,42 @@ import java.util.function.Function;
 public class VoxyClient implements ClientModInitializer {
     private static final HashSet<String> FREX = new HashSet<>();
     private static FileLock EXCLUSIVE_LOCK;
-    public static void initVoxyClient() {
+    public static void initVoxyClient(GpuDevice device) {
+        VoxyGraphicsBackend.initialize(device);
+
+        if (VoxyGraphicsBackend.current() == VoxyGraphicsBackend.VULKAN) {
+            //Minecraft has already created its Vulkan device at this point, so the host adapter is
+            //registered here as well as from MixinVulkanDevice (whichever runs first wins).
+            if (me.cortex.voxy.client.core.vk.MinecraftVkHost.get() == null) {
+                //RenderSystem hands out the RenderPearl frontend device; the Vulkan device is the
+                //backend it wraps.
+                var backend = device instanceof com.mojang.renderpearl.frontend.FrontendGpuDevice frontend
+                        ? ((me.cortex.voxy.client.mixin.minecraft.MixinFrontendGpuDevice) frontend).voxy$getBackend()
+                        : null;
+                if (backend instanceof com.mojang.renderpearl.backend.vulkan.VulkanDevice vkDevice) {
+                    me.cortex.voxy.client.core.vk.MinecraftVkHost.register(
+                            new me.cortex.voxy.client.core.vk.MinecraftVkHostAdapter(vkDevice));
+                    Logger.info("Voxy: adopted Minecraft's Vulkan device at renderer init");
+                }
+            }
+            //There is no OpenGL context while Minecraft renders through Vulkan, so the GL
+            //capability probe and every GL class must stay untouched.
+            boolean supported = VulkanBackend.shouldUseVulkan();
+            VoxyGraphicsBackend.resolveRenderer(VoxyGraphicsBackend.RendererMode.NATIVE, supported);
+            if (!supported) {
+                Logger.error("Voxy is unsupported on your system. Minecraft runs on Vulkan and the Voxy Vulkan backend could not be used (" + VulkanBackend.statusLine() + ")");
+                return;
+            }
+            if (System.getProperty("voxy.exclusiveLock", "false").equalsIgnoreCase("true") && !acquireExclusiveLock()) {
+                VoxyGraphicsBackend.resolveRenderer(VoxyGraphicsBackend.RendererMode.NATIVE, false);
+                return;
+            }
+            VoxyCommon.setInstanceFactory(VoxyClientInstance::new);
+            Logger.info("Voxy initialised on the Vulkan backend (" + VulkanBackend.statusLine() + ")");
+            return;
+        }
+
+        VoxyGraphicsBackend.resolveRenderer(VoxyGraphicsBackend.RendererMode.NATIVE, true);
         Capabilities.init();//Ensure clinit is called
 
         if (Capabilities.INSTANCE.hasBrokenDepthSampler) {
@@ -51,7 +89,7 @@ public class VoxyClient implements ClientModInitializer {
 
         if (systemSupported) {
 
-            SharedIndexBuffer.INSTANCE.id();
+            SharedIndexBuffer.INSTANCE().id();
 
             VoxyCommon.setInstanceFactory(VoxyClientInstance::new);
 
@@ -89,5 +127,21 @@ public class VoxyClient implements ClientModInitializer {
 
     public static boolean disableSodiumChunkRender() {
         return false;// getOcclusionDebugState() != 0;
+    }
+
+    //Backend-agnostic lock file helper; pure file IO, no GPU work.
+    private static boolean acquireExclusiveLock() {
+        var vf = Minecraft.getInstance().gameDirectory.toPath().resolve(".voxy");
+        if (!vf.toFile().isDirectory()) {
+            vf.toFile().mkdir();
+        }
+        try {
+            var fis = new FileOutputStream(vf.resolve("voxy.lock").toFile());
+            EXCLUSIVE_LOCK = fis.getChannel().lock(0, Long.MAX_VALUE, false);
+            return true;
+        } catch (NonWritableChannelException | IOException e) {
+            Logger.error("Failed to acquire exclusive voxy lock file, mod will be disabled");
+            return false;
+        }
     }
 }

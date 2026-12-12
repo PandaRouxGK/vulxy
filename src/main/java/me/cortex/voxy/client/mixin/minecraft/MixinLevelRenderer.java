@@ -89,6 +89,14 @@ public abstract class MixinLevelRenderer implements IVoxyRenderSystemHolder {
 
     @Unique
     private void voxy$createEngineDirect(WorldEngine world) {
+        //No Voxy renderer on a Vulkan device that the native Vulkan core cannot use:
+        //the OpenGL core would call GL entry points with no context.
+        if (me.cortex.voxy.client.core.backend.VoxyGraphicsBackend.current()
+                == me.cortex.voxy.client.core.backend.VoxyGraphicsBackend.VULKAN
+                && !me.cortex.voxy.client.core.backend.VoxyGraphicsBackend.usesNativeVulkanRenderer()) {
+            Logger.warn("Not creating the Voxy renderer: no usable renderer for the Vulkan device");
+            return;
+        }
         var instance = world.instanceIn;
         if (instance == null) throw new IllegalStateException();//in theory this could be null if is like in a test suit or something
         try {
