@@ -65,14 +65,19 @@ public final class VkDeviceProbe {
         var count = stack.mallocInt(1);
         VK10.vkEnumerateDeviceExtensionProperties(physicalDevice, (String) null, count, null);
         if (count.get(0) <= 0) return false;
-        var list = VkExtensionProperties.malloc(count.get(0), stack);
-        if (VK10.vkEnumerateDeviceExtensionProperties(physicalDevice, (String) null, count, list) != VK10.VK_SUCCESS) {
+        long address = org.lwjgl.system.MemoryUtil.nmemAllocChecked((long) count.get(0) * VkExtensionProperties.SIZEOF);
+        try {
+            var list = VkExtensionProperties.create(address, count.get(0));
+            if (VK10.vkEnumerateDeviceExtensionProperties(physicalDevice, (String) null, count, list) != VK10.VK_SUCCESS) {
+                return false;
+            }
+            for (int i = 0; i < count.get(0); i++) {
+                if (list.get(i).extensionNameString().equals(wanted)) return true;
+            }
             return false;
+        } finally {
+            org.lwjgl.system.MemoryUtil.nmemFree(address);
         }
-        for (int i = 0; i < count.get(0); i++) {
-            if (list.get(i).extensionNameString().equals(wanted)) return true;
-        }
-        return false;
     }
 
     private VkDeviceProbe() {

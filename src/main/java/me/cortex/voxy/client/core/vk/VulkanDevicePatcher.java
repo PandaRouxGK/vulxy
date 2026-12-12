@@ -35,6 +35,11 @@ import static org.lwjgl.system.MemoryStack.stackPush;
  */
 public final class VulkanDevicePatcher {
     private static final String PROPERTY = "voxy.patchVulkanDevice";
+    //LWJGL parses the create info again after vkCreateDevice returns (to build the
+    //VkDevice capability table), so everything this patch points at must outlive
+    //the call. These native blocks live for the process lifetime: a few hundred
+    //bytes, allocated once per device creation.
+    private static final java.util.List<Object> KEEP_ALIVE = new java.util.ArrayList<>();
     private static final String DYNAMIC_RENDERING = "VK_KHR_dynamic_rendering";
 
     /**
@@ -42,8 +47,6 @@ public final class VulkanDevicePatcher {
      */
     public static int createDevice(VkPhysicalDevice physicalDevice, VkDeviceCreateInfo info,
                                    VkAllocationCallbacks allocator, PointerBuffer pDevice) {
-        //The patch allocates extension names and a feature struct on the stack, so
-        //the stack must stay alive until vkCreateDevice has read them.
         try (MemoryStack stack = stackPush()) {
             if (Boolean.parseBoolean(System.getProperty(PROPERTY, "true"))) {
                 try {
@@ -122,9 +125,10 @@ public final class VulkanDevicePatcher {
         }
         //A struct that carries only the dynamic rendering flag: it cannot turn off
         //any feature Minecraft asked for.
-        var dynamicRendering = VkPhysicalDeviceDynamicRenderingFeatures.calloc(stack).sType$Default()
+        var dynamicRendering = VkPhysicalDeviceDynamicRenderingFeatures.calloc().sType$Default()
                 .dynamicRendering(true)
                 .pNext(head);
+        KEEP_ALIVE.add(dynamicRendering);
         info.pNext(dynamicRendering.address());
         return true;
     }
@@ -133,12 +137,15 @@ public final class VulkanDevicePatcher {
         var existing = info.ppEnabledExtensionNames();
         int count = existing == null ? 0 : existing.remaining();
         Logger.info("Voxy VK device patch: Minecraft asked for " + count + " device extensions");
-        long address = MemoryUtil.memAddress(stack.UTF8(name));
+        var nameBuffer = MemoryUtil.memUTF8(name);
+        KEEP_ALIVE.add(nameBuffer);
+        long address = MemoryUtil.memAddress(nameBuffer);
         for (int i = 0; i < count; i++) {
             var existingName = MemoryUtil.memUTF8(existing.get(i));
             if (existingName.equals(name)) return;
         }
-        var names = stack.callocPointer(count + 1);
+        var names = MemoryUtil.memAllocPointer(count + 1);
+        KEEP_ALIVE.add(names);
         for (int i = 0; i < count; i++) {
             names.put(i, existing.get(i));
         }
@@ -153,14 +160,21 @@ public final class VulkanDevicePatcher {
         var count = stack.mallocInt(1);
         VK10.vkEnumerateDeviceExtensionProperties(physicalDevice, (String) null, count, null);
         if (count.get(0) <= 0) return false;
-        var list = VkExtensionProperties.malloc(count.get(0), stack);
-        if (VK10.vkEnumerateDeviceExtensionProperties(physicalDevice, (String) null, count, list) != VK10.VK_SUCCESS) {
+        //Native memory: a whole extension list does not fit in a MemoryStack frame
+        //when the call stack above already holds frames.
+        long address = org.lwjgl.system.MemoryUtil.nmemAllocChecked((long) count.get(0) * VkExtensionProperties.SIZEOF);
+        try {
+            var list = VkExtensionProperties.create(address, count.get(0));
+            if (VK10.vkEnumerateDeviceExtensionProperties(physicalDevice, (String) null, count, list) != VK10.VK_SUCCESS) {
+                return false;
+            }
+            for (int i = 0; i < count.get(0); i++) {
+                if (list.get(i).extensionNameString().equals(wanted)) return true;
+            }
             return false;
+        } finally {
+            org.lwjgl.system.MemoryUtil.nmemFree(address);
         }
-        for (int i = 0; i < count.get(0); i++) {
-            if (list.get(i).extensionNameString().equals(wanted)) return true;
-        }
-        return false;
     }
 
     private VulkanDevicePatcher() {
