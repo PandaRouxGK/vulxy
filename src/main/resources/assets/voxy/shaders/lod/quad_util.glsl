@@ -2,6 +2,10 @@
 #import <voxy:lod/lighting.glsl>
 //Common utility functions for decoding and operating on quads
 
+//How far a water quad grows past its cells, in cell units. Small enough not to move
+//a visible edge, big enough that two neighbours overlap instead of leaving a crack.
+#define FLUID_EDGE_EPSILON 0.25
+
 vec3 swizzelDataAxis(uint axis, vec3 data) {
     return mix(mix(data.zxy,data.xzy,bvec3(axis==0)),data,bvec3(axis==1));
 }
@@ -153,7 +157,14 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
     //geometry itself uses exact cell boundaries; its top vertices are adjusted
     //to the four neighbour-derived heights in getQuadCornerPos.
     if (isFluid) {
-        geometryFaceSize = vec4(0.0, 1.0, 0.0, 1.0);
+        //Every water cell is its own quad, so two of them meet on a shared edge.
+        //Rounding on that edge, and the height step between two LOD levels, leave a
+        //sub-pixel crack that shows the dark water wall or the sea bed as a thin
+        //line. Grow each water quad by a hair on its four sides; neighbours then
+        //overlap instead of touching, and the crack has nothing to show through.
+        //The same hair is used for the texture, so the tile still lines up.
+        geometryFaceSize = vec4(-FLUID_EDGE_EPSILON, 1.0 + 2.0*FLUID_EDGE_EPSILON,
+                                -FLUID_EDGE_EPSILON, 1.0 + 2.0*FLUID_EDGE_EPSILON);
     }
 
     #ifdef USE_SINGLE_TRI
