@@ -1760,7 +1760,8 @@ public class RenderDataFactory {
 
         if (Boolean.getBoolean("voxy.debugFluid") && this.quadCounters[0] != 0 && DEBUG_FLUID_SECTIONS.getAndIncrement() < 6) {
             Logger.info("Voxy fluid mesh: section " + WorldEngine.pprintPos(section.key) + " translucent="
-                    + this.quadCounters[0] + " doubled=" + this.quadCounters[1] + " total=" + this.quadCount);
+                    + this.quadCounters[0] + " doubleSided=" + this.quadCounters[1] + " faces="
+                    + (this.quadCount - this.quadCounters[0] - this.quadCounters[1]) + " total=" + this.quadCount);
         }
 
         //TODO:NOTE! when doing face culling of translucent blocks,
