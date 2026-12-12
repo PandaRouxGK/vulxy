@@ -224,7 +224,21 @@ coast, then the same spot at eye level.
 
 So on this machine the LOD water is translucent, the terrain under it and behind
 it is drawn, and the reported artifact did not reproduce at render distance 3 or
-5. Still unverified: the same scene on the reporting machine, and the LOD levels
+5. The report gave its own camera (F3: 53.9 / 99.6 / 708.4, facing north, chunk
+3 6 44), so the same setup was rebuilt in this world: camera 37 blocks above the
+sea at (-64,100,-229.5) facing north at a cut coast, then again at eye level
+(-64,66,-229.5), Voxy on at 5 against Voxy off at 16.
+
+* Eye level: mean absolute channel difference 0 to 2 over the whole frame. Sky is
+  28%, water 40% and land 30% of the frame on both sides.
+* The water region alone: 83 936 vanilla pixels, mean (52,96,129), standard
+  deviation 9.8, luminance 55 to 134; 83 915 Voxy pixels, mean (52,96,129),
+  standard deviation 10.0, luminance 56 to 135. The same contrast, so the sea
+  floor shows through: the surface is not a flat sheet.
+* From 100 blocks up at pitch -12: 0 to 19 per channel, 46 in one cell at the far
+  shore edge.
+
+Still unverified: the same scene on the reporting machine, and the LOD levels
 past 5, which a render distance of 3 or 5 does not reach.
 
 To collect data on another machine, start the game with
