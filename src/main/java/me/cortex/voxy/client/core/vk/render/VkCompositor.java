@@ -93,6 +93,9 @@ public class VkCompositor {
                 VkShaderPipeline.sampler(2));
         d.renderPassUsage = me.cortex.voxy.client.core.vk.VkRenderPasses.SETUP;
         this.depthSetup = new VkShaderPipeline(this.ctx, d);
+        me.cortex.voxy.common.Logger.info("Voxy VK setup pass: " + d.bindings.size()
+                + " sampler bindings (0 current depth, 1 and 2 earlier faces), "
+                + d.pushConstantBytes + " push constant bytes");
         this.setupDepthFormat = viewport.viewport.depthStencil.format;
     }
 

@@ -212,6 +212,7 @@ public class VkRenderCore {
     //changes that way proves the push constant and the two extra bindings reach the
     //shader. Off by default.
     private static final int DEBUG_FACE_INDEX = Integer.getInteger("voxy.debugFaceIndex", 0);
+    private static final java.util.concurrent.atomic.AtomicInteger FACE_MASK_LOGS = new java.util.concurrent.atomic.AtomicInteger(2);
 
     /**
      * Entry point for a caller that draws the LOD once per planet face (Cubism).
@@ -271,6 +272,10 @@ public class VkRenderCore {
             var mask = faceMask;
             if (DEBUG_FACE_INDEX > 0) {
                 mask = new VkFaceMask(DEBUG_FACE_INDEX, rt.mcDepth(), rt.mcDepth());
+            }
+            if (mask.faceIndex() > 0 && FACE_MASK_LOGS.getAndDecrement() > 0) {
+                me.cortex.voxy.common.Logger.info("Voxy VK face mask: index=" + mask.faceIndex()
+                        + " two earlier face depths bound, binding 0 is the current depth");
             }
             this.compositor.setupDepthStencil(rt, mask);
 
