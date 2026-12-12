@@ -6,7 +6,6 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.util.ThreadUtils;
 import org.lwjgl.system.Platform;
-import oshi.SystemInfo;
 
 import java.util.Arrays;
 import java.util.Random;
@@ -76,34 +75,46 @@ public class CpuLayout {
     }
 
     private static Core[] generateCoreLayoutLinux() {
-        var processor = new SystemInfo().getHardware().getProcessor();
-        Int2ObjectOpenHashMap<Affinity> affinityMsk = new Int2ObjectOpenHashMap<>();
-        for (var thread : processor.getLogicalProcessors()) {
-            var aff = affinityMsk.getOrDefault(thread.getPhysicalProcessorNumber(), new Affinity(0, (short) thread.getProcessorGroup()));
-            if (thread.getProcessorGroup() != aff.group) {
-                throw new IllegalStateException();
+        //Minecraft 26.4 no longer ships oshi, so the topology is read from sysfs instead.
+        var cpus = new java.io.File("/sys/devices/system/cpu")
+                .listFiles((dir, name) -> name.matches("cpu[0-9]+"));
+        if (cpus == null || cpus.length == 0) {
+            throw new IllegalStateException("No cpu topology in sysfs");
+        }
+        Int2ObjectOpenHashMap<long[]> masks = new Int2ObjectOpenHashMap<>();
+        Int2ObjectOpenHashMap<Integer> groups = new Int2ObjectOpenHashMap<>();
+        for (var cpu : cpus) {
+            int id = Integer.parseInt(cpu.getName().substring(3));
+            String pkg = readSysfs(cpu, "topology/physical_package_id");
+            String core = readSysfs(cpu, "topology/core_id");
+            if (pkg == null || core == null) {
+                throw new IllegalStateException("Missing topology for " + cpu.getName());
             }
-            affinityMsk.put(thread.getPhysicalProcessorNumber(), new Affinity(aff.msk|(1L<<thread.getProcessorNumber()), (short) thread.getProcessorGroup()));
+            int key = (pkg + ":" + core).hashCode();
+            var mask = masks.get(key);
+            if (mask == null) {
+                mask = new long[1];
+                masks.put(Integer.valueOf(key), mask);
+                groups.put(Integer.valueOf(key), Integer.valueOf(pkg));
+            }
+            mask[0] |= 1L << id;
         }
 
-        var cores = new Core[processor.getPhysicalProcessors().size()];
+        var cores = new Core[masks.size()];
         int i = 0;
-        boolean allSameEfficiency = true;
-        for (var core : processor.getPhysicalProcessors()) {
-            if (core.getEfficiency() != 0) {
-                allSameEfficiency = false;
-                break;
-            }
-        }
-        for (var core : processor.getPhysicalProcessors()) {
-            var aff = affinityMsk.remove(core.getPhysicalProcessorNumber());
-            if (aff == null) {
-                throw new IllegalStateException();
-            }
-            cores[i++] = new Core(core.getEfficiency()==0&&!allSameEfficiency, aff);
+        for (var entry : masks.int2ObjectEntrySet()) {
+            cores[i++] = new Core(false, new Affinity(entry.getValue()[0], groups.get(entry.getIntKey()).shortValue()));
         }
         sort(cores);
         return cores;
+    }
+
+    private static String readSysfs(java.io.File cpu, String path) {
+        try {
+            return java.nio.file.Files.readString(new java.io.File(cpu, path).toPath()).trim();
+        } catch (java.io.IOException e) {
+            return null;
+        }
     }
 
 

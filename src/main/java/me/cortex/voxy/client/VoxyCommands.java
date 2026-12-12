@@ -15,7 +15,6 @@ import me.cortex.voxy.commonImpl.importers.WorldImporter;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.client.Minecraft;
-import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.storage.LevelResource;
@@ -210,7 +209,7 @@ public class VoxyCommands {
                 if (wn.equals(remaining)) {
                     continue;
                 }
-                if (SharedSuggestionProvider.matchesSubStr(remaining, wn) || SharedSuggestionProvider.matchesSubStr(remaining, '"'+wn)) {
+                if (matchesSubStr(remaining, wn) || matchesSubStr(remaining, '"'+wn)) {
                     wn = str+wn + "/";
                     sb.suggest(StringArgumentType.escapeIfRequired(wn));
                 }
@@ -315,5 +314,10 @@ public class VoxyCommands {
             return instance.getImportManager().cancelImport(world)?0:1;
         }
         return 1;
+    }
+
+    //26.4 removed SharedSuggestionProvider; the same prefix match lives here.
+    private static boolean matchesSubStr(String remaining, String suggestion) {
+        return suggestion.toLowerCase(java.util.Locale.ROOT).startsWith(remaining.toLowerCase(java.util.Locale.ROOT));
     }
 }

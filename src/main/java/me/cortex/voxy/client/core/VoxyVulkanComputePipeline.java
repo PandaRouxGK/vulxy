@@ -3,6 +3,8 @@ package me.cortex.voxy.client.core;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
+import static org.lwjgl.vulkan.VK10.*;
+
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.Collections;

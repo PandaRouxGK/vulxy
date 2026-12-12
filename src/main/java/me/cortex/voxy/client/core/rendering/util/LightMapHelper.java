@@ -1,6 +1,6 @@
 package me.cortex.voxy.client.core.rendering.util;
 
-import com.mojang.renderpearl.backend.opengl.GlTexture;
+import com.mojang.renderpearl.backend.opengl.GlTextureView;
 import net.minecraft.client.Minecraft;
 
 import static org.lwjgl.opengl.GL11C.*;
@@ -28,6 +28,6 @@ public class LightMapHelper {
     }
 
     public static int getLightmapTextureId() {
-        return ((GlTexture)(Minecraft.getInstance().gameRenderer.levelLightmap().texture())).glId();
+        return ((GlTextureView) Minecraft.getInstance().gameRenderer.levelLightmap()).glId();
     }
 }

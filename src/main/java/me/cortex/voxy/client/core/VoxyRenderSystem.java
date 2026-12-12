@@ -1,7 +1,7 @@
 package me.cortex.voxy.client.core;
 
 import com.mojang.renderpearl.backend.opengl.GlConst;
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import me.cortex.voxy.client.core.gl.GlState;
 import me.cortex.voxy.client.TimingStatistics;
 import me.cortex.voxy.client.VoxyClient;
 import me.cortex.voxy.client.config.VoxyConfig;
@@ -180,8 +180,8 @@ public class VoxyRenderSystem {
         }
 
         for (int i = 0; i < 12; i++) {
-            GlStateManager._activeTexture(GlConst.GL_TEXTURE0+i);
-            GlStateManager._bindTexture(0);
+            GlState.get()._activeTexture(GlConst.GL_TEXTURE0+i);
+            GlState.get()._bindTexture(0);
             glBindSampler(i, 0);
         }
     }
@@ -202,14 +202,6 @@ public class VoxyRenderSystem {
 
         //cameraY += 100;
         float far = 3000 * 16;
-        //dont like this hacky instanceof thing and how this is wired
-        //TODO: fixme
-        if (this.pipeline instanceof IrisVoxyRenderPipeline ivrp) {
-            if (ivrp._getData().useDynamicFarPlane) {
-                far  = (VoxyConfig.CONFIG.sectionRenderDistance * 32 + 2) * ((float) Math.sqrt(3)) * 16;
-            }
-        }
-
         float near = getVanillaRenderDistance()<=32.0f?8f:16f;
         near = VoxyClient.disableSodiumChunkRender()?0.1f:near;
         var voxyProjection = computeProjectionMat(this.properties, vanillaProjection, near, far);
@@ -277,10 +269,10 @@ public class VoxyRenderSystem {
             oldBufferBindings[i] = glGetIntegeri(GL_SHADER_STORAGE_BUFFER_BINDING, i);
         }
 
-        GlStateManager._enableDepthTest();
-        GlStateManager._depthFunc(this.properties.closerEqualDepthCompare());
-        GlStateManager._depthMask(true);
-        GlStateManager._disablePolygonOffset();
+        GlState.get()._enableDepthTest();
+        GlState.get()._depthFunc(this.properties.closerEqualDepthCompare());
+        GlState.get()._depthMask(true);
+        GlState.get()._disablePolygonOffset();
 
         int oldFB = GL11.glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
 
@@ -352,19 +344,17 @@ public class VoxyRenderSystem {
         glViewport(dims[0], dims[1], dims[2], dims[3]);
 
         {//Reset state manager stuffs
-            GlStateManager._glUseProgram(0);
             glUseProgram(0);
-            GlStateManager._enableDepthTest();
+            GlState.get()._enableDepthTest();
             glEnable(GL_DEPTH_TEST);
             glDisable(GL_STENCIL_TEST);
 
-            GlStateManager._glBindVertexArray(0);//Clear binding
             glBindVertexArray(0);
 
-            GlStateManager._activeTexture(GlConst.GL_TEXTURE1);
+            GlState.get()._activeTexture(GlConst.GL_TEXTURE1);
             for (int i = 0; i < 12; i++) {
-                GlStateManager._activeTexture(GlConst.GL_TEXTURE0+i);
-                GlStateManager._bindTexture(0);
+                GlState.get()._activeTexture(GlConst.GL_TEXTURE0+i);
+                GlState.get()._bindTexture(0);
                 glBindSampler(i, 0);
             }
 
@@ -375,13 +365,13 @@ public class VoxyRenderSystem {
             for (int i = 0; i < oldBufferBindings.length; i++) {
                 glBindBufferBase(GL_SHADER_STORAGE_BUFFER, i, oldBufferBindings[i]);
             }
-            GlStateManager._blendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+            GlState.get()._blendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
             glBlendEquation(GL_FUNC_ADD);
-            GlStateManager._blendFuncSeparate(0,0, 0, 0);
+            GlState.get()._blendFuncSeparate(0,0, 0, 0);
             glBlendFunc(0, 0);
-            GlStateManager._disableBlend(0);
+            GlState.get()._disableBlend(0);
             glDisable(GL_BLEND);
-            GlStateManager._depthFunc(GL_LESS);
+            GlState.get()._depthFunc(GL_LESS);
             glDepthFunc(GL_LESS);
 
             //((SodiumShader) Iris.getPipelineManager().getPipelineNullable().getSodiumPrograms().getProgram(DefaultTerrainRenderPasses.CUTOUT).getInterface()).setupState(DefaultTerrainRenderPasses.CUTOUT, fogParameters);
@@ -530,7 +520,7 @@ public class VoxyRenderSystem {
     }
 
     public void addDebugInfo(List<String> debug) {
-        debug.add("Buf/Tex [#/Mb]: [" + GlBuffer.getCount() + "/" + (GlBuffer.getTotalSize()/1_000_000) + "],[" + GlTexture.getCount() + "/" + (GlTexture.getEstimatedTotalSize()/1_000_000)+"]");
+        debug.add("Buf [#/Mb]: [" + GlBuffer.getCount() + "/" + (GlBuffer.getTotalSize()/1_000_000) + "]");
         {
             this.modelService.addDebugData(debug);
             this.renderGen.addDebugData(debug);

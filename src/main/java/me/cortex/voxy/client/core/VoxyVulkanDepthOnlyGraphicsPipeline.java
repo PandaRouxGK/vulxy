@@ -335,7 +335,7 @@ public final class VoxyVulkanDepthOnlyGraphicsPipeline implements AutoCloseable 
                             .maxSets(1)
                             .pPoolSizes(poolSizes);
             LongBuffer poolOut = stack.mallocLong(1);
-            int result = vkCreateDescriptorPool(this.device, poolInfo, null, poolOut);
+            result = vkCreateDescriptorPool(this.device, poolInfo, null, poolOut);
             if (result != VK_SUCCESS) {
                 throw new IllegalStateException("vkCreateDescriptorPool failed with VkResult " + result);
             }
