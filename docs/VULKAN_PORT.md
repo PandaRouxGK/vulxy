@@ -481,3 +481,10 @@ setup pass. It is exposed now, see `docs/voxy-vulkan-face-masking.md` in the Cub
    the next face, so you provide no depth view and no layout.
 3. The only thing reported back is the counter line `Voxy VK face mask: N fragments
    rejected by the mask`, one per 20 frames while a face index above 0 is in use.
+
+Measured counter (`-Dvoxy.debugFaceMaskStats=true`): **0 fragments rejected at face index
+0**, and 308 410 to 409 920 per pass (mean 335 557 over 179 passes) with the masked branch
+forced. That forced run shifts the earlier faces on purpose, so 22 655 of 248 000 pixels in
+the eye-level capture differ from the unmasked one: the mask does reach the picture. It is a
+probe of the branch, not a face result. A real "back face not drawn, no hole on the front"
+picture needs two real faces, so it needs Cubism to call the entry point.
