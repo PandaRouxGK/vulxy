@@ -2,13 +2,15 @@
 #import <voxy:lod/lighting.glsl>
 //Common utility functions for decoding and operating on quads
 
-//How far a water quad grows past its cells, in cell units. Measured on the ocean,
-//dark pixels in the far water: no growth 218, 0.02 -> 197, 0.25 -> 108, 0.5 -> 6 in
-//the view from above but 86 at eye level, against 13 at 0.25. A wider overlap closes
-//more joins but blends the water twice there, and that darkens the sheet where
-//bright sky is behind it. 0.25 is the widest growth that stays clear at eye level.
+//How far a water quad grows past its cells, in cell units. The water sheet is not
+//broken by a height step: the dark dashes are small holes inside the sheet, and they
+//are two cells wide at a level boundary, so the growth has to reach that far. Measured
+//with tools/voxywater.py (fixed cameras, settled LOD), dark pixels in the far water:
+//0.25 -> 109 at eye level and 80 from above, 0.5 -> 86 and 5, 1.0 -> 41 and 2,
+//2.0 -> 2 and 0. The price is that two water quads blend twice on the overlap band:
+//the far water reads 4/255 darker in red and no shift is visible in the captures.
 //The growth is also applied to the texture, so the tile keeps its one cell.
-#define FLUID_EDGE_EPSILON 0.25
+#define FLUID_EDGE_EPSILON 2.0
 
 vec3 swizzelDataAxis(uint axis, vec3 data) {
     return mix(mix(data.zxy,data.xzy,bvec3(axis==0)),data,bvec3(axis==1));
