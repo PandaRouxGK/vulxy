@@ -73,7 +73,8 @@ public class VkCompositor {
         d.name = "depth-setup";
         d.vertGlsl = VkShaderSource.load("voxy:post/fullscreen2.vert", VkShaderSource.defs().props(this.properties).build());
         d.fragGlsl = VkShaderSource.load("voxy:post/setup_stencil_depth.frag", VkShaderSource.defs().props(this.properties).build());
-        d.pushConstantBytes = 8;
+        //12 bytes: vec2 scaleFactor + uint faceIndex (see VkFaceMask)
+        d.pushConstantBytes = 12;
         d.colorFormat = viewport.viewport.colour.format;
         d.depthFormat = viewport.viewport.depthStencil.format;
         d.stencilFormat = viewport.viewport.depthStencil.format;
@@ -85,7 +86,11 @@ public class VkCompositor {
         d.stencilWriteAlways1 = true;
         d.stencilWriteRef = 0;//mark vanilla-covered pixels with 0; LOD renders where stencil==1
         d.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
-        d.bindings = List.of(VkShaderPipeline.sampler(0));
+        //0 = the depth of the face being drawn, 1 and 2 = the depth of the faces
+        //already drawn. Bindings 1 and 2 are declared by the shader whether the face
+        //mask is used or not, so the layout carries them from the start.
+        d.bindings = List.of(VkShaderPipeline.sampler(0), VkShaderPipeline.sampler(1),
+                VkShaderPipeline.sampler(2));
         d.renderPassUsage = me.cortex.voxy.client.core.vk.VkRenderPasses.SETUP;
         this.depthSetup = new VkShaderPipeline(this.ctx, d);
         this.setupDepthFormat = viewport.viewport.depthStencil.format;
@@ -126,6 +131,19 @@ public class VkCompositor {
     //SETUP pass. MC's depth image is transitioned to shader-read for sampling
     // and back to attachment afterwards.
     public void setupDepthStencil(VkViewportRT rt) {
+        this.setupDepthStencil(rt, VkFaceMask.NONE);
+    }
+
+    /**
+     * SETUP pass with optional planet-face masking.
+     *
+     * <p>With {@link VkFaceMask#NONE} this is the pass every other user gets, unchanged.
+     * With a face index of 1 or more the shader masks only the pixels an earlier face
+     * hides, so a caller that draws the LOD once per face does not draw the hidden ones.
+     * The caller owns the two face depth images and must leave them in
+     * SHADER_READ_ONLY layout.
+     */
+    public void setupDepthStencil(VkViewportRT rt, VkFaceMask mask) {
         this.ensureSetupPipeline(rt);
         var cmd = this.ctx.cmd();
         var viewport = rt.viewport;
@@ -157,14 +175,21 @@ public class VkCompositor {
                 this.properties.clearDepth(), 1);
         this.depthSetup.bind(cmd);
         VkCmd.setViewportScissor(cmd, viewport.width, viewport.height);
+        //Without a face mask the two extra bindings point at the same depth as
+        //binding 0, which keeps the descriptors valid on the path that never reads them.
+        var faceA = mask.masksFaces() ? mask.depthA() : rt.mcDepth;
+        var faceB = mask.masksFaces() ? mask.depthB() : rt.mcDepth;
         try (var b = this.depthSetup.binder()) {
             b.sampler(0, VkFrameHost.vkView(rt.mcDepth), this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                    .sampler(1, VkFrameHost.vkView(faceA), this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                    .sampler(2, VkFrameHost.vkView(faceB), this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
                     .push(cmd);
         }
         try (MemoryStack stack = stackPush()) {
-            var pc = stack.malloc(8);
+            var pc = stack.malloc(12);
             pc.putFloat(0, ((float) viewport.width) / rt.mcWidth);
             pc.putFloat(4, ((float) viewport.height) / rt.mcHeight);
+            pc.putInt(8, mask.faceIndex());
             this.depthSetup.pushConstants(cmd, pc);
         }
         vkCmdDraw(cmd, 4, 1, 0, 0);

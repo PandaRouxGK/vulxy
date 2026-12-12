@@ -421,3 +421,54 @@ To get the Vulkan validation output used above without root:
 export VK_LAYER_PATH=/tmp/vulk-validate
 export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
 ```
+
+## Water sheet joins: closed, with a known price
+
+The thin dark dashes on the LOD water were small holes **in** the sheet, not a height
+step: with `-Dvoxy.debugWaterOnly=true` the dark pixels are painted by no water quad and
+the water sits right above them, so they are the seabed seen through the holes. The holes
+are two cells wide at a level boundary.
+
+Growing every water quad past its cells (`FLUID_EDGE_EPSILON = 2.0` in
+`lod/quad_util.glsl`) closes them. Measured with `tools/voxywater.py` (fixed cameras,
+settled LOD, three runs of the same build to prove the reference):
+
+| growth | eye-level pose | view from above |
+| --- | --- | --- |
+| 0.25 cell | 109 dark pixels | 80 dark pixels |
+| 0.5 cell | 86 | 5 |
+| 1.0 cell | 41 | 2 |
+| **2.0 cells (shipped)** | **2** | **0** |
+
+What is left to know:
+
+* **2 dark pixels remain at the eye-level pose**, and they are outside the water, so they
+  belong to the terrain at the LOD edge, not to the sheet. The view from above is at 0.
+* **The price is a double blend.** Two water quads overlap on the band, so the water is
+  blended twice there and the far sheet reads **4/255 darker in red** on average. No shift
+  is visible in the capture. This is accepted for now.
+* **The clean fix would be to emit the missing cells in the mesher** instead of growing
+  the quads, so no pixel is blended twice. That is not done.
+
+Reference point for any later change: **2 dark pixels at the eye-level pose and 0 from
+above**, counted by `tools/voxywater.py`, same two cameras, same regions.
+
+## Planet-face masking on the Vulkan core
+
+Cubism draws the cube planet once per face and masks the faces the camera cannot see.
+On the Vulkan core that was impossible, because the geometry contract lived inside the
+setup pass. It is exposed now, see `docs/voxy-vulkan-face-masking.md` in the Cubism repo:
+
+* `VkCompositor.ensureSetupPipeline` declares bindings **0** (current face depth), **1**
+  and **2** (depth of the faces already drawn) and a **12 byte** push constant
+  (`vec2 scaleFactor` + `uint faceIndex`). SPIR-V refuses a global for the face index.
+* `post/setup_stencil_depth.frag` masks the pixel where an earlier face is closer than
+  the current one when `faceIndex > 0`. With `faceIndex == 0` it runs the old test
+  (`discard` where the vanilla depth is `FAR`), byte for byte the same behaviour, which is
+  the path every other user takes.
+* `VkRenderCore.renderFrame(..., VkFaceMask)` is the entry point: pass
+  `VkFaceMask.NONE` for the normal frame, or the face index and the two earlier depth
+  images. `VkRenderCore.depthTarget()` gives Voxy's own per-face depth target.
+* `-Dvoxy.debugFaceIndex=1` forces the masked branch with the current depth as both
+  earlier faces, which draws the LOD over the vanilla terrain; a frame that changes that
+  way proves the push constant and the bindings reach the shader. Off by default.

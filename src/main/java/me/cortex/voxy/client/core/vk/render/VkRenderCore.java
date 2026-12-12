@@ -203,6 +203,29 @@ public class VkRenderCore {
     // the LODs bounce relative to vanilla terrain while walking.
     public void renderFrame(RenderTarget target, MinecraftVkHostAdapter adapter, ChunkRenderMatrices matrices,
                             double camX, double camY, double camZ) {
+        this.renderFrame(target, adapter, matrices, camX, camY, camZ, VkFaceMask.NONE);
+    }
+
+    //-Dvoxy.debugFaceIndex=1 forces the face-mask branch on, with the current frame's
+    //depth bound as both earlier faces. Nothing should be hidden then (the earlier faces
+    //are this one), so the LOD draws over the vanilla terrain everywhere: a frame that
+    //changes that way proves the push constant and the two extra bindings reach the
+    //shader. Off by default.
+    private static final int DEBUG_FACE_INDEX = Integer.getInteger("voxy.debugFaceIndex", 0);
+
+    /**
+     * Entry point for a caller that draws the LOD once per planet face (Cubism).
+     *
+     * <p>Pass {@link VkFaceMask#NONE} for the normal single-pass frame: the picture is
+     * exactly the same as before face masking existed. With a face index of 1 or more,
+     * the setup pass masks only the pixels that a face drawn earlier hides, and the
+     * depth images the caller passes in must already be in SHADER_READ_ONLY layout.
+     *
+     * <p>Voxy does not drive the loop itself: the caller owns the per-face depth target
+     * it renders into and the faces it has finished, see {@link #depthTarget()}.
+     */
+    public void renderFrame(RenderTarget target, MinecraftVkHostAdapter adapter, ChunkRenderMatrices matrices,
+                            double camX, double camY, double camZ, VkFaceMask faceMask) {
         var frameCmd = adapter.frameCommandBuffer();
         if (frameCmd == null) {
             Logger.warn("Voxy VK: no frame command buffer at hook point, skipping frame");
@@ -245,7 +268,11 @@ public class VkRenderCore {
                     target.getColorTextureView(), target.getDepthTextureView(), target.width, target.height);
 
             //1. copy MC depth in + stencil mask (also clears the offscreen targets)
-            this.compositor.setupDepthStencil(rt);
+            var mask = faceMask;
+            if (DEBUG_FACE_INDEX > 0) {
+                mask = new VkFaceMask(DEBUG_FACE_INDEX, rt.mcDepth(), rt.mcDepth());
+            }
+            this.compositor.setupDepthStencil(rt, mask);
 
             //1.5 raster the vanilla-visible chunk bounds into the depth-bound image
             // (sampled by the terrain draws below to cull LOD fragments behind vanilla)
@@ -287,6 +314,15 @@ public class VkRenderCore {
             this.frameCtx.endFrame();
             this.frameCtx.pollRetired();
         }
+    }
+
+    /**
+     * Voxy's own depth-stencil target for the face being drawn. A caller that renders
+     * the LOD per planet face copies a finished face's depth from here and passes it
+     * back through {@link VkFaceMask} on the next face.
+     */
+    public me.cortex.voxy.client.core.vk.VkImage2D depthTarget() {
+        return this.viewportSelector.getViewport().depthStencil;
     }
 
     public void setRenderDistance(float renderDistance) {
