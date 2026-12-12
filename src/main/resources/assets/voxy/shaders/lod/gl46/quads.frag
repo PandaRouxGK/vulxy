@@ -224,8 +224,13 @@ void main() {
     #endif
 
     #if defined(VOXY_DEBUG_OPAQUE_TINT)
-    //-Dvoxy.debugOpaqueTint=true: same idea for the opaque pass, in green.
+    //-Dvoxy.debugPassTint=opaque: the opaque terrain pass, in green.
     outColour = vec4(0.0, 1.0, 0.0, 1.0);
+    #endif
+
+    #if defined(VOXY_DEBUG_TEMPORAL_TINT)
+    //-Dvoxy.debugPassTint=temporal: the temporal terrain pass, in yellow.
+    outColour = vec4(1.0, 1.0, 0.0, 1.0);
     #endif
 
     #else

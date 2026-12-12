@@ -63,7 +63,14 @@ void main() {
     #ifdef EMIT_COLOUR
     colour = texture(colourTex, UV.xy);
     if (colour.a == 0.0) {
+        #ifdef VOXY_DEBUG_HOLE_TINT
+        //-Dvoxy.debugPassTint=hole: paint the pixels Voxy has no colour for. Cyan
+        // here means whatever is on screen at that pixel is Minecraft's own frame,
+        // not a Voxy draw.
+        colour = vec4(0.0, 1.0, 1.0, 1.0);
+        #else
         discard;
+        #endif
     }
     #ifdef HAS_FOG
     if (fogColour.a>0.0){

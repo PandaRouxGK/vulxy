@@ -51,7 +51,8 @@ public class VkSSAO {
             default -> 0;
         };
 
-        var defs = VkShaderSource.defs().props(properties);
+        var defs = VkShaderSource.defs().props(properties)
+                .defIf("VOXY_DEBUG_SSAO_TINT", VoxyDebugPassTint.enabled(VoxyDebugPassTint.Pass.SSAO));
         if (this.isBetterSSAO) {
             defs.def("BETTER_SSAO").def("SSAO_STEPS", this.spp).def("USE_GENERATED_SAMPLE_POINTS");
         }
@@ -67,6 +68,7 @@ public class VkSSAO {
                 : List.of(VkShaderPipeline.image(0), VkShaderPipeline.sampler(1), VkShaderPipeline.sampler(2),
                         VkShaderPipeline.ubo(4));
         this.pipeline = new VkShaderPipeline(ctx, "ssao.comp", src, 0, bindings);
+        VoxyDebugPassTint.painted(VoxyDebugPassTint.Pass.SSAO);
 
         this.params = new VkBuffer(ctx, 256).zero();
         ctx.flushImmediate();

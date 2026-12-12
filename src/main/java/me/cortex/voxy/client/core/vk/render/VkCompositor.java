@@ -100,6 +100,7 @@ public class VkCompositor {
         d.fragGlsl = VkShaderSource.load("voxy:post/blit_texture_depth_cutout.frag", VkShaderSource.defs().props(this.properties)
                 .def("EMIT_COLOUR")
                 .defIf("HAS_FOG", this.useEnvFog)
+                .defIf("VOXY_DEBUG_HOLE_TINT", VoxyDebugPassTint.enabled(VoxyDebugPassTint.Pass.HOLE))
                 .build());
         d.colorFormat = mcColorFormat;
         d.depthFormat = mcDepthFormat;
@@ -112,6 +113,7 @@ public class VkCompositor {
         d.bindings = List.of(VkShaderPipeline.sampler(0), VkShaderPipeline.ubo(1), VkShaderPipeline.sampler(3));
         d.renderPassUsage = me.cortex.voxy.client.core.vk.VkRenderPasses.COMPOSITE;
         this.composite = new VkShaderPipeline(this.ctx, d);
+        VoxyDebugPassTint.painted(VoxyDebugPassTint.Pass.HOLE);
         this.compositeColorFormat = mcColorFormat;
         this.compositeDepthFormat = mcDepthFormat;
     }

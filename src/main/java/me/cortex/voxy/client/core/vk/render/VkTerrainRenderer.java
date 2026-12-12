@@ -73,6 +73,7 @@ public class VkTerrainRenderer {
     private final VkShaderPipeline translucentGen;
     private final VkShaderPipeline cullRaster;
     private VkShaderPipeline terrainOpaque;
+    private VkShaderPipeline terrainTemporal;//only built when the temporal tint is asked for
     private VkShaderPipeline terrainTranslucent;
     private int pipelineColorFormat = -1, pipelineDepthFormat = -1;
     private static final boolean DEBUG_WATER_NO_BLEND = Boolean.getBoolean("voxy.debugWaterNoBlend");
@@ -81,9 +82,6 @@ public class VkTerrainRenderer {
     // draws that water and the fault is in its colour or alpha; no magenta means
     // the blue comes from another pass. Null (the default) keeps the normal path.
     private static final int[] DEBUG_TRANSLUCENT_TINT = parseDebugTint(System.getProperty("voxy.debugTranslucentTint"));
-    //-Dvoxy.debugOpaqueTint=true paints the opaque pass green, so a frame shows
-    // which of the two terrain passes draws a given surface.
-    private static final boolean DEBUG_OPAQUE_TINT = Boolean.getBoolean("voxy.debugOpaqueTint");
     private static boolean debugTintLogged = false;
 
     private static int[] parseDebugTint(String value) {
@@ -205,7 +203,7 @@ public class VkTerrainRenderer {
         opaque.vertGlsl = vert;
         opaque.fragGlsl = VkShaderSource.load("voxy:lod/gl46/quads.frag", VkShaderSource.defs().props(this.properties)
                 .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
-                .defIf("VOXY_DEBUG_OPAQUE_TINT", DEBUG_OPAQUE_TINT)
+                .defIf("VOXY_DEBUG_OPAQUE_TINT", VoxyDebugPassTint.enabled(VoxyDebugPassTint.Pass.OPAQUE))
                 .build());
         opaque.colorFormat = cf;
         opaque.depthFormat = df;
@@ -217,6 +215,34 @@ public class VkTerrainRenderer {
         opaque.stencilTestEqual1 = true;//only render where vanilla terrain is absent
         opaque.bindings = bindings;
         this.terrainOpaque = new VkShaderPipeline(this.ctx, opaque);
+        VoxyDebugPassTint.painted(VoxyDebugPassTint.Pass.OPAQUE);
+
+        //The temporal pass reuses the opaque shader, so it needs its own pipeline
+        // to be able to carry its own tint.
+        if (this.terrainTemporal != null) {
+            this.terrainTemporal.free();
+            this.terrainTemporal = null;
+        }
+        if (VoxyDebugPassTint.enabled(VoxyDebugPassTint.Pass.TEMPORAL)) {
+            var temporal = new VkShaderPipeline.GfxDesc();
+            temporal.name = "terrain-temporal";
+            temporal.vertGlsl = vert;
+            temporal.fragGlsl = VkShaderSource.load("voxy:lod/gl46/quads.frag", VkShaderSource.defs().props(this.properties)
+                    .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
+                    .def("VOXY_DEBUG_TEMPORAL_TINT")
+                    .build());
+            temporal.colorFormat = cf;
+            temporal.depthFormat = df;
+            temporal.stencilFormat = df;
+            temporal.depthTest = true;
+            temporal.depthWrite = true;
+            temporal.depthCompare = VkCmd.closerEqual(this.properties);
+            temporal.blend = false;
+            temporal.stencilTestEqual1 = true;
+            temporal.bindings = bindings;
+            this.terrainTemporal = new VkShaderPipeline(this.ctx, temporal);
+            VoxyDebugPassTint.painted(VoxyDebugPassTint.Pass.TEMPORAL);
+        }
 
         var translucentDefs = VkShaderSource.defs().props(this.properties)
                 .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
@@ -254,6 +280,7 @@ public class VkTerrainRenderer {
         translucent.stencilTestEqual1 = true;
         translucent.bindings = bindings;
         this.terrainTranslucent = new VkShaderPipeline(this.ctx, translucent);
+        VoxyDebugPassTint.painted(VoxyDebugPassTint.Pass.TRANSLUCENT);
 
         this.pipelineColorFormat = cf;
         this.pipelineDepthFormat = df;
@@ -462,7 +489,8 @@ public class VkTerrainRenderer {
         if (this.geometry.getSectionCount() == 0) return;
         int cap = Math.min(this.geometry.getSectionCount(), VkViewport.TEMPORAL_DRAW_COUNT);
         int maxDraw = this.fixedCountBudget(this.fbTemporalDraws, 256, cap);
-        this.renderTerrain(viewport, viewport.colour, this.terrainOpaque, TEMPORAL_OFFSET * 5L * 4, 4 * 5, maxDraw, false);
+        var pipeline = this.terrainTemporal != null ? this.terrainTemporal : this.terrainOpaque;
+        this.renderTerrain(viewport, viewport.colour, pipeline, TEMPORAL_OFFSET * 5L * 4, 4 * 5, maxDraw, false);
     }
 
     /** Translucents draw onto the SSAO output (mirrors the GL fbSSAO target). */
@@ -545,6 +573,7 @@ public class VkTerrainRenderer {
         if (this.terrainOpaque != null) {
             this.terrainOpaque.free();
             this.terrainTranslucent.free();
+            if (this.terrainTemporal != null) this.terrainTemporal.free();
         }
         //depthBoundSampler/lightmapSampler come from VkImage2D.createSampler's
         // device-lifetime cache (shared handles); never destroy them per-object
