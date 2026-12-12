@@ -78,10 +78,21 @@ public class VkTerrainRenderer {
     private VkShaderPipeline terrainTranslucent;
     private int pipelineColorFormat = -1, pipelineDepthFormat = -1;
     private static final boolean DEBUG_WATER_NO_BLEND = Boolean.getBoolean("voxy.debugWaterNoBlend");
+    //-Dvoxy.debugWaterNoCull=true draws the translucent pass with no depth test, no
+    //stencil test and no depth write, and the shader paints a marked quad before
+    //every discard. With -Dvoxy.debugFluidMarker=true the frame then shows the water
+    //quads the draw received, not only the ones that survived the tests: green with
+    //this switch and no green without it puts the fault in the tests, no green with
+    //either switch puts it in the draw list.
+    private static final boolean DEBUG_WATER_NO_CULL = Boolean.getBoolean("voxy.debugWaterNoCull");
+    private static boolean debugNoCullLogged = false;
     //-Dvoxy.debugFluidMarker=true paints every quad the fluid mesher emitted green.
     //The bit is baked into the geometry, so no pass tint has to be on.
     private static final boolean FLUID_MARKER = Boolean.getBoolean("voxy.debugFluidMarker");
     private int statsFrame;
+    private int waterQuadStatsFrame;
+    //One uint the translucent vertex shader adds to, per marked quad (debug only).
+    private final VkBuffer translucentWaterQuadCounter;
     //-Dvoxy.debugTranslucentTint=r,g,b paints every fragment of the translucent
     // terrain pass a flat colour. Magenta where the old blue was means this pass
     // draws that water and the fault is in its colour or alpha; no magenta means
@@ -117,6 +128,7 @@ public class VkTerrainRenderer {
 
         this.uniform = new VkBuffer(ctx, 1024).zero();
         this.distanceCountBuffer = new VkBuffer(ctx, 1024L * 4 + VkViewport.TRANSLUCENT_DRAW_COUNT * 4L).zero();
+        this.translucentWaterQuadCounter = new VkBuffer(ctx, 16).zero();
 
         //Shared index buffer: u16 quad pattern + u16 cube indices at CUBE_INDEX_OFFSET
         this.indexBuffer = new VkBuffer(ctx, SharedIndexBuffer.CUBE_INDEX_OFFSET + 6 * 2 * 3 * 2L);
@@ -200,8 +212,10 @@ public class VkTerrainRenderer {
                 .def("X_AXIS_FACE_TINT", cardinalLight.east())
                 .build());
 
+        //Binding 11 carries the debug water-quad counter. Only the translucent vertex
+        //module declares it, so the other passes leave the slot unused.
         var bindings = List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1), VkShaderPipeline.ssbo(3),
-                VkShaderPipeline.ssbo(4), VkShaderPipeline.ssbo(5),
+                VkShaderPipeline.ssbo(4), VkShaderPipeline.ssbo(5), VkShaderPipeline.ssbo(11),
                 VkShaderPipeline.sampler(8), VkShaderPipeline.sampler(9), VkShaderPipeline.sampler(10));
 
         var opaque = new VkShaderPipeline.GfxDesc();
@@ -255,6 +269,13 @@ public class VkTerrainRenderer {
                 .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
                 .defIf("VOXY_DEBUG_FLUID_MARKER", FLUID_MARKER)
                 .def("TRANSLUCENT");
+        if (DEBUG_WATER_NO_CULL) {
+            translucentDefs.def("VOXY_DEBUG_NO_CULL");
+            if (!debugNoCullLogged) {
+                debugNoCullLogged = true;
+                Logger.info("Voxy debug: translucent pass drawn with no depth or stencil test");
+            }
+        }
         //The tint must reach THIS shader, not only the log: the old switch carries
         //its own r,g,b, the shared -Dvoxy.debugPassTint=translucent uses magenta.
         int[] translucentTint = DEBUG_TRANSLUCENT_TINT;
@@ -275,15 +296,28 @@ public class VkTerrainRenderer {
                         + translucentTint[1] + "," + translucentTint[2]);
             }
         }
+        //Own vertex module for the translucent pass: it also counts the water quads
+        //the draw receives, which needs a define and a binding the other passes do
+        //not carry.
+        var translucentVert = VkShaderSource.load("voxy:lod/gl46/quads3.vert", VkShaderSource.defs().props(this.properties)
+                .defIf("VOXY_DEBUG_FLUID_MARKER", FLUID_MARKER)
+                .defIf("VOXY_DEBUG_FLUID_QUAD_COUNT", FLUID_MARKER && VoxyDebugFluidStats.enabled())
+                .def("NO_SHADE_FACE_TINT", cardinalLight.up())
+                .def("UP_FACE_TINT", cardinalLight.up())
+                .def("DOWN_FACE_TINT", cardinalLight.down())
+                .def("Z_AXIS_FACE_TINT", cardinalLight.north())
+                .def("X_AXIS_FACE_TINT", cardinalLight.east())
+                .build());
+
         var translucent = new VkShaderPipeline.GfxDesc();
         translucent.name = "terrain-translucent";
-        translucent.vertGlsl = vert;
+        translucent.vertGlsl = translucentVert;
         translucent.fragGlsl = VkShaderSource.load("voxy:lod/gl46/quads.frag", translucentDefs.build());
         translucent.colorFormat = cf;
         translucent.depthFormat = df;
         translucent.stencilFormat = df;
-        translucent.depthTest = true;
-        translucent.depthWrite = true;
+        translucent.depthTest = !DEBUG_WATER_NO_CULL;
+        translucent.depthWrite = !DEBUG_WATER_NO_CULL;
         translucent.depthCompare = VkCmd.closerEqual(this.properties);
         //-Dvoxy.debugWaterNoBlend=true draws the translucent pass with blending
         //off, so water turns solid where the pass reaches the screen: if it stays
@@ -292,7 +326,7 @@ public class VkTerrainRenderer {
         if (DEBUG_WATER_NO_BLEND) {
             me.cortex.voxy.common.Logger.info("Voxy debug: translucent pass drawn without blending");
         }
-        translucent.stencilTestEqual1 = true;
+        translucent.stencilTestEqual1 = !DEBUG_WATER_NO_CULL;
         translucent.bindings = bindings;
         this.terrainTranslucent = new VkShaderPipeline(this.ctx, translucent);
         //Only claim the pass is painted when the define really is in the shader.
@@ -520,13 +554,38 @@ public class VkTerrainRenderer {
         this.renderTerrain(viewport, viewport.colour, pipeline, TEMPORAL_OFFSET * 5L * 4, 4 * 5, maxDraw, false);
     }
 
-    /** Translucents draw onto the SSAO output (mirrors the GL fbSSAO target). */
+    /**
+     * Translucents draw onto the SSAO output (mirrors the GL fbSSAO target).
+     *
+     * <p>Nothing in this renderer writes that target after this call: the SSAO pass
+     * wrote it before, and the composite only samples it. So a pixel that this pass
+     * paints keeps its colour, and a tint that never shows up on screen means the
+     * pass painted no pixel, not that a later pass covered it.
+     */
     public void renderTranslucent(VkViewport viewport) {
         this.ensureTerrainPipelines(viewport);
         if (this.geometry.getSectionCount() == 0) return;
         int cap = Math.min(this.geometry.getSectionCount(), VkViewport.TRANSLUCENT_DRAW_COUNT);
         int maxDraw = this.fixedCountBudget(this.fbTranslucentDraws, 256, cap);
+        boolean countWater = FLUID_MARKER && VoxyDebugFluidStats.enabled();
+        if (countWater) {
+            //Zero the counter, then draw: the vertex shader adds one per marked quad,
+            //so the number is the water quads this draw received after culling.
+            vkCmdFillBuffer(this.ctx.cmd(), this.translucentWaterQuadCounter.buffer, 0, 4, 0);
+            this.ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+        }
         this.renderTerrain(viewport, viewport.colourSSAO, this.terrainTranslucent, TRANSLUCENT_OFFSET * 5L * 4, 4 * 4, maxDraw, false);
+        if (countWater) {
+            //The copy is queued right after the draw and before next frame's zeroing, so
+            //the value read is this frame's count even if the callback lands later.
+            this.ctx.barrier(VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+            if ((this.waterQuadStatsFrame++ % 20) == 0) {
+                this.downloadStream.download(this.translucentWaterQuadCounter, 0, 4,
+                        (ptr, size) -> VoxyDebugFluidStats.waterQuadsDrawn(MemoryUtil.memGetInt(ptr)));
+            }
+        }
     }
 
     private void renderTerrain(VkViewport viewport, me.cortex.voxy.client.core.vk.VkImage2D color, VkShaderPipeline pipeline,
@@ -547,6 +606,7 @@ public class VkTerrainRenderer {
                     .ssbo(3, this.modelStore.modelBuffer)
                     .ssbo(4, this.modelStore.modelColourBuffer)
                     .ssbo(5, viewport.positionScratchBuffer)
+                    .ssbo(11, this.translucentWaterQuadCounter)
                     .sampler(8, this.modelStore.atlas.view, this.modelStore.atlasSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
                     .sampler(9, lightmapView, this.lightmapSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
                     .sampler(10, viewport.depthBoundSampleView, this.depthBoundSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
@@ -607,6 +667,7 @@ public class VkTerrainRenderer {
         // (multi-free vkDestroySampler -> SIGSEGV on world unload).
         this.uniform.free();
         this.distanceCountBuffer.free();
+        this.translucentWaterQuadCounter.free();
         this.indexBuffer.free();
     }
 }

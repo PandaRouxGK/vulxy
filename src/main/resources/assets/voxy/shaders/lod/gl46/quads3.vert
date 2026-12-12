@@ -33,6 +33,14 @@
 #import <voxy:lod/gl46/bindings.glsl>
 #import <voxy:lod/quad_util.glsl>
 
+#ifdef VOXY_DEBUG_FLUID_QUAD_COUNT
+//-Dvoxy.debugFluidMarker=true: one uint the vertex shader adds to per marked quad,
+//so the log can say how many water quads the draw received after culling.
+layout(binding = 11, std430) restrict buffer FluidQuadCountBuffer {
+    uint fluidQuadsDrawn;
+};
+#endif
+
 layout(location = 0) out flat uvec4 interData;
 #ifndef USE_NV_BARRY
 layout(location = 1) out vec2 uv;
@@ -56,6 +64,13 @@ vec2 taaShift();
 // this would help alot with stuff like crops as they would look kinda weird i think,
 // same with flowers etc
 void main() {
+    #ifdef VOXY_DEBUG_FLUID_QUAD_COUNT
+    //Once per quad (vertex 0 of its four), so the count is quads and not vertices.
+    if ((uint(VERT_ID)&3u)==0u && isFluidMarkerQuad(quadData[uint(VERT_ID)>>2])) {
+        atomicAdd(fluidQuadsDrawn, 1u);
+    }
+    #endif
+
     taaOffset = taaShift();
 
     QuadData quad;

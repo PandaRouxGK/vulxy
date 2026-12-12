@@ -135,6 +135,17 @@ void main() {
     gl_SampleMask[0] = 1;
     #endif
 
+    #if defined(VOXY_DEBUG_NO_CULL) && defined(VOXY_DEBUG_FLUID_MARKER) && !defined(PATCHED_SHADER)
+    //-Dvoxy.debugWaterNoCull=true with -Dvoxy.debugFluidMarker=true: a marked quad
+    //is painted before the tile, depth and alpha tests, so the frame shows the water
+    //the draw received. The pipeline also drops its depth and stencil tests, so this
+    //colour reaches the screen wherever the quad is.
+    if (((interData.x>>7)&1u)!=0u) {
+        outColour = vec4(0.0, 1.0, 0.156862745, 1.0);
+        return;
+    }
+    #endif
+
     //vec2 uv = vec2(0);
     //Tile is the tile we are in
     vec2 tile;
@@ -235,10 +246,13 @@ void main() {
 
     #if defined(VOXY_DEBUG_FLUID_MARKER)
     //-Dvoxy.debugFluidMarker=true: the fluid mesher set bit 63 on every quad it
-    //emitted, so this green comes from the geometry itself. No pass tint is
-    //involved: if no green shows on the water, no water quad was ever emitted.
+    //emitted, so this colour comes from the geometry itself. No pass tint is
+    //involved: if no mark shows on the water, no water quad was ever emitted.
+    //The blue value is 40/255 on purpose: it keeps the mark apart from the debug
+    //text green (0,255,0) and from the sky cyan (0,250,250), so a pixel count that
+    //wants 30..90 on blue cannot pick up either of them.
     if (((interData.x>>7)&1u)!=0u) {
-        outColour = vec4(0.0, 1.0, 0.0039215686, 1.0);
+        outColour = vec4(0.0, 1.0, 0.156862745, 1.0);
     }
     #endif
 

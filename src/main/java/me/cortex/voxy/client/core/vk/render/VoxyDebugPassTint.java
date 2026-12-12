@@ -13,6 +13,11 @@ import java.util.Locale;
  * The older -Dvoxy.debugOpaqueTint and -Dvoxy.debugTranslucentTint still work and
  * feed the same set. Every path is off by default.
  *
+ * <p>-Dvoxy.debugTintOnly=&lt;pass&gt; paints that one path and leaves every other
+ * path its normal colour. Use it instead of "all": the SSAO pass repaints every
+ * shaded quad red and every pixel Voxy left empty red too, so with several tints
+ * on at once the frame only shows the last one.
+ *
  * <p>The colours: opaque green, translucent magenta, temporal yellow, ssao red,
  * hole cyan. "hole" paints the pixels Voxy has no colour for, so cyan there means
  * the pixel comes from Minecraft's own frame, not from Voxy.
@@ -75,6 +80,23 @@ public final class VoxyDebugPassTint {
         //The two older switches keep working and mean the same passes.
         if (Boolean.getBoolean("voxy.debugOpaqueTint")) set.add(Pass.OPAQUE);
         if (System.getProperty("voxy.debugTranslucentTint") != null) set.add(Pass.TRANSLUCENT);
+
+        //One pass only: it replaces whatever voxy.debugPassTint asked for, so one
+        //frame answers "does this path draw that surface" without the other tints
+        //covering the colour.
+        String only = System.getProperty("voxy.debugTintOnly");
+        if (only != null) {
+            Pass chosen = null;
+            for (Pass pass : Pass.values()) {
+                if (pass.id.equals(only.trim().toLowerCase(Locale.ROOT))) chosen = pass;
+            }
+            if (chosen == null) {
+                Logger.warn("Voxy debug: unknown pass '" + only + "' in voxy.debugTintOnly, wanted one of "
+                        + "opaque, translucent, temporal, ssao, hole");
+            } else {
+                set = EnumSet.of(chosen);
+            }
+        }
         return set;
     }
 

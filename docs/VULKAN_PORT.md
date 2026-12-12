@@ -333,6 +333,34 @@ To collect data on another machine, start the game with
 `-Dvoxy.debugFluid=true`, then send the `Voxy fluid bake:` and `Voxy fluid
 mesh:` lines together with a screenshot.
 
+### One tinted pass at a time, and a mark on the water
+
+With several tints on in one frame the SSAO pass decides the picture: it repaints
+every shaded quad red, and every pixel Voxy left empty red too, so the opaque
+tint is invisible and the frame says nothing about it. The translucent pass is
+the exception: it draws onto the SSAO output after the SSAO pass, and the
+composite only samples that output. Nothing can cover it. So a translucent tint
+that never shows on screen means that pass painted no pixel.
+
+Two switches make one frame readable:
+
+* `-Dvoxy.debugTintOnly=<pass>` paints that one path and leaves every other path
+  its normal colour. It overrides `voxy.debugPassTint`, and it is off by default.
+* `-Dvoxy.debugWaterNoCull=true` draws the translucent pass with no depth test,
+  no stencil test and no depth write, and `quads.frag` paints a marked quad
+  before its discards. Together with `-Dvoxy.debugFluidMarker=true` it shows the
+  water quads the draw received, not the ones that survived the tests.
+
+The water mark is `(0, 255, 40)`: green enough to stand out, and 40 on blue
+keeps it apart from the debug-text green `(0,255,0)` and the sky cyan
+`(0,250,250)`, so a pixel counter can look for green with blue between 30 and 90
+and pick up neither.
+
+`-Dvoxy.debugFluidStats=true` (or the mark switch) also logs
+`waterQuadsDrawn=`, the marked quads the translucent vertex shader saw in the
+last frame it read back. That number is after culling: a section the traversal
+drops is not counted.
+
 ## Regressions against 26.3
 
 * Iris shader-pack hooks were removed (the 1.12 API changed too much).

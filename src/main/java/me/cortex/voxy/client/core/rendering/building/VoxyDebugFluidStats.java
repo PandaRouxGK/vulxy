@@ -29,6 +29,10 @@ public final class VoxyDebugFluidStats {
     private static volatile int translucentDraws = -1;
     private static volatile int translucentCap = -1;
     private static volatile int geometrySections = -1;
+    //Water quads the translucent vertex shader saw in the last frame it read back.
+    //This is after culling: a section the traversal drops, or a quad the draw does
+    //not include, is not counted. -1 means no readback yet.
+    private static volatile int waterQuadsDrawn = -1;
 
     private static long lastLog = System.nanoTime();
     private static long lastQuads, lastQuadsLod, lastSections, lastSectionsLod, lastSectionsAll;
@@ -64,6 +68,11 @@ public final class VoxyDebugFluidStats {
         geometrySections = sections;
     }
 
+    /** From the GPU readback: water quads the translucent vertex shader received. */
+    public static void waterQuadsDrawn(int quads) {
+        waterQuadsDrawn = quads;
+    }
+
     /** Logs one line per second. Called from the render thread. */
     public static void tick() {
         if (!ENABLED) return;
@@ -84,6 +93,7 @@ public final class VoxyDebugFluidStats {
                 + " meshedSections=" + sa + " (+" + (sa - lastSectionsAll) + ")"
                 + " translucentDraws=" + translucentDraws
                 + " translucentCap=" + translucentCap
+                + " waterQuadsDrawn=" + waterQuadsDrawn
                 + " geometrySections=" + geometrySections);
 
         lastQuads = q;
