@@ -107,7 +107,8 @@ the game closes its terrain pass (`MixinTerrainRenderPasses`):
 ## Solidity pass, 2026-12-12
 
 Session: Minecraft 26.4, Vulkan, Intel Arc A750, Mesa 26.2.4, Java 25,
-`-Dvoxy.debug=true`, game dir `~/voxy-test`, world `sp:voxy-vk-test`.
+`-Dvoxy.debug=true`, game dir `voxy-test/` next to this checkout, world
+`sp:voxy-vk-test`.
 Every number below comes from the `Voxy VK stats` line or a capture.
 
 ### 1. Window resize
@@ -219,6 +220,7 @@ future Minecraft build that Voxy cannot extend still gives a working game.
 export JAVA_HOME=/path/to/jdk-25
 ./gradlew build
 # jar: build/libs/voxy-0.2.20-beta-<sha>.jar
+# test instance: ../voxy-test (game dir), copy the jar into mods/voxy.jar
 ```
 
 Start the game with the Vulkan graphics API, join a world, and fly up: the LOD
@@ -232,8 +234,8 @@ line that says why.
 To get the Vulkan validation output used above without root:
 
 ```
-# LunarG SDK unpacked in ~/vulkan-sdk-dl/1.4.363.1, layer JSON copied to
-# ~/vulk-validate with an absolute library_path
-export VK_LAYER_PATH=~/vulk-validate
+# LunarG SDK unpacked anywhere (for example /tmp/vulkan-sdk/1.4.363.1), the
+# layer JSON copied to a folder with an absolute library_path
+export VK_LAYER_PATH=/tmp/vulk-validate
 export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
 ```
