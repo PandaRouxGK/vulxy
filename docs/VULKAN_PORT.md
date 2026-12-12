@@ -207,10 +207,25 @@ built pond with gold and black concrete under one block of water:
   with Voxy against 5 714 without it, so the LOD frame shows more floor, not
   less.
 
-So on this machine the LOD water is translucent and matches vanilla, and the
-reported artifact did not reproduce. Still unverified: the same scene on the
-reporting machine, and water in a section whose only quads are translucent
-(nothing but ocean surface, no land).
+The scene was then set up the way the report describes it: render distance 3, so
+the whole view is LOD, camera 120 blocks above the sea at pitch 30 looking at the
+coast, then the same spot at eye level.
+
+* Same pose, Voxy on at 3 against Voxy off at 16: mean absolute channel
+  difference is 0 to 3 over the whole eye-level frame and 0 to 5 over most of
+  the high frame.
+* The high frame differs by 11 to 59 in a band on the horizon. Vanilla at render
+  distance 3 has sky there (184,210,255); Voxy has the fogged far LOD
+  (140..172, 154..196, 176..236). Sky pixels are 40% of the vanilla frame and
+  35% of the Voxy frame, which is the far terrain the LOD adds.
+* Sections whose only quads are translucent are not skipped: `counts.x` in the
+  section metadata carries the translucent count, and the draw call builder emits
+  the translucent command from it alone, with no opaque quad needed.
+
+So on this machine the LOD water is translucent, the terrain under it and behind
+it is drawn, and the reported artifact did not reproduce at render distance 3 or
+5. Still unverified: the same scene on the reporting machine, and the LOD levels
+past 5, which a render distance of 3 or 5 does not reach.
 
 To collect data on another machine, start the game with
 `-Dvoxy.debugFluid=true`, then send the `Voxy fluid bake:` and `Voxy fluid
