@@ -25,7 +25,10 @@ public class RenderDataFactory {
     private static final boolean VERIFY_MESHING = VoxyCommon.isVerificationFlagOn("verifyMeshing");
     //-Dvoxy.debugFluidMarker=true marks every quad the fluid mesher emits, so the
     //shader can paint it green without any pass tint being on.
-    private static final boolean FLUID_MARKER = Boolean.getBoolean("voxy.debugFluidMarker");
+    //-Dvoxy.debugWaterOnly=true is the same switch under the name the docs give: it
+    //paints every quad the fluid mesher emitted and nothing else, in every pass.
+    private static final boolean FLUID_MARKER = Boolean.getBoolean("voxy.debugFluidMarker")
+            || Boolean.getBoolean("voxy.debugWaterOnly");
 
     //TODO: MAKE a render cache that caches each WorldSection directional face generation, cause then can just pull that directly
     // instead of needing to regen the entire thing
