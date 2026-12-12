@@ -15,6 +15,8 @@ Vulkan, on Minecraft's own device.
 | Voxy's offscreen passes | dynamic rendering (`vkCmdBeginRenderingKHR`) |
 | Descriptors | ordinary descriptor sets from a per-pipeline pool |
 | Model bakery on Vulkan | yes (software bakery, atlas read through `vkCmdCopyImageToBuffer`) |
+| Solidity pass (resize, long flight, world reload, soak, fallback) | passed, see below |
+| Periodic stats line | yes, `Voxy VK stats: fps=..., frames=..., rssMb=..., chunks=..., vramUsedMb=...` |
 
 Tested with Minecraft 26.4, Fabric Loader 0.20.1, fabric-api 0.169.3+26.4,
 Sodium mc26.4-0.9.4-fabric, Graphics API = Vulkan, Mesa 26.2.4 on an Intel Arc
@@ -41,6 +43,13 @@ time, so Voxy now edits the create info in flight:
 * `-Dvoxy.patchVulkanDevice=false` skips the whole patch, so Minecraft gets
   exactly the device it would have without Voxy. The mod then falls back to
   "no LOD renderer" and says why in one log line.
+
+Everything the patch points at (feature struct, extension name array, the name
+strings) is native memory kept in `VulkanDevicePatcher.KEEP_ALIVE`: LWJGL reads
+that create info again after `vkCreateDevice` returns, to build the `VkDevice`
+capability table, so a `MemoryStack` frame is too short-lived. The device
+extension list is also read from native memory, because 206 `VkExtensionProperties`
+entries do not fit in a stack frame.
 
 The render core then records into Minecraft's frame command buffer, right after
 the game closes its terrain pass (`MixinTerrainRenderPasses`):
@@ -88,12 +97,104 @@ the game closes its terrain pass (`MixinTerrainRenderPasses`):
 6. **Fluid quads without material info.** 26.4 hands the bakery fluid
    `BakedQuad`s with a null `MaterialInfo`, which threw on the bakery thread;
    `ReuseVertexConsumer` now null-checks it.
+7. **Device patch memory lifetime.** The first solidity build crashed at launch
+   twice: `OutOfMemoryError: Out of stack space` in `supportsExtension` (the
+   206-entry extension list) and then `SIGSEGV` in `MemoryUtil.strlenNT1` from
+   `VK.getEnabledExtensionSet`, which parses `ppEnabledExtensionNames` after
+   `vkCreateDevice` returned, i.e. after the stack frame had been popped. The
+   patch now allocates from native memory and keeps it for the process.
+
+## Solidity pass, 2026-12-12
+
+Session: Minecraft 26.4, Vulkan, Intel Arc A750, Mesa 26.2.4, Java 25,
+`-Dvoxy.debug=true`, game dir `~/voxy-test`, world `sp:voxy-vk-test`.
+Every number below comes from the `Voxy VK stats` line or a capture.
+
+### 1. Window resize
+
+`/voxyresize` set 320x240, then 1920x1080, then 1280x720, then 854x480, 4-5 s
+apart. Each capture had the requested size (`320x240`, `1920x1080`, `1280x720`,
+`854x480`), the terrain and the LOD were still drawn, no black frame, and
+`vramUsedMb` stayed at 3439 MB across all four resizes, so no pass or target
+leaked. No exception in the log around any resize.
+
+### 2. Long flight
+
+Creative mode, ten teleports of 450/180 blocks along +X/+Z, 8 s apart, plus
+altitude passes: 4500 blocks of world travelled, through jungle, ocean and
+coastline.
+
+| | start | end of flight | after 2.5 min idle |
+| --- | --- | --- | --- |
+| fps | 59.6 | 30.0 | 30.0 |
+| rssMb | 2248 | 3448 | 3138 |
+| vramUsedMb | 3439 | 3512 | 3439 |
+| chunks | 1057 | 1416 | 1337 |
+
+Video memory rose by 73 MB and then came back to its baseline, RSS fell back
+after the Java heap was collected: no line climbs while travelling. The 30.0 fps
+readings are exactly on a 30 Hz cap (150 frames per 5 s); a fresh join measured
+51.8 fps, and the value never decays during the soak, so this is the compositor
+or the unfocused-window throttle, not a slowdown of the renderer.
+
+### 3. World round trip, twice
+
+`/voxyleave` to the title screen and the same save loaded again, two times.
+The log shows exactly one `Voxy VK device patch` block (the device is created
+once per process) and a clean pair per session:
+
+```
+Creating Voxy pure-Vulkan render core
+Shutting down Voxy pure-Vulkan render core
+Creating Voxy pure-Vulkan render core
+Shutting down Voxy pure-Vulkan render core
+Creating Voxy pure-Vulkan render core
+```
+
+One core at a time, no duplicate, no exception. The LOD came back after each
+reload (capture from y=304 over the coastline), fps 51.8 after the first reload.
+
+`/voxyleave` uses `Minecraft.disconnect(...)`: `disconnectWithSavingScreen()`
+hangs when a command calls it, its saving progress screen waits on the
+integrated server and never returns to the title screen.
+
+### 4. Short soak
+
+About 3.5 min in the world with the flight and both reloads in the same session,
+then `grep -E 'Exception|ERROR|Validation Error'`: 15 lines, all of them Realms
+and auth (`RealmsServiceException`, `HTTP 401`, `InvalidCredentialsException`)
+from the offline test account. Zero lines match Voxy, the Vulkan core or any
+`Vk*` call, and no `Validation Error` at all.
+
+### 5. Fallback, `-Dvoxy.patchVulkanDevice=false`
+
+Started with the property off: zero `Voxy VK device patch` lines, one clear
+warning, and a playable world:
+
+```
+WARN  LevelRenderer: Not creating the Voxy renderer: Minecraft's Vulkan device does not enable VK_KHR_dynamic_rendering
+```
+
+No LOD (expected), vanilla terrain draws normally, no exception, no stats line
+because there is no Vulkan render core. This is the safety net: a driver or a
+future Minecraft build that Voxy cannot extend still gives a working game.
 
 ## Regressions against 26.3
 
 * Iris shader-pack hooks were removed (the 1.12 API changed too much).
 * F3 debug entries (`DebugEntries`/`VoxyDebugScreenEntry`) were removed.
 * The Chunky pregeneration hook was removed.
+
+## Still open
+
+| Item | What is missing |
+| --- | --- |
+| Iris | No shader-pack compatibility. Iris rewrites the terrain pipeline through its own GL/Vulkan hooks and none of the 26.3 Voxy hooks were ported. Shader packs are expected to break or to ignore Voxy's LOD; untested with a pack. |
+| F3 | No Voxy entries in the debug screen (no LOD section, node or memory counters there). The `Voxy VK stats` log line is the only live readout for now. |
+| Chunky | No pregeneration hook, so Chunky cannot drive Voxy to fill a region ahead of time. |
+| Shader compat | Not verified. Voxy's own Vulkan shaders run, but nothing checks a pack's chunk shaders against the LOD geometry, and there is no fallback if a pack replaces the pipeline layout. |
+| Window resize | Only exercised by `/voxyresize` on a headless session; a real compositor resize (drag, maximise) is untested. |
+| Memory budget | `vramUsedMb` needs `VK_EXT_memory_budget`; without it the field is absent from the stats line. |
 
 ## Provenance / license
 
@@ -122,6 +223,11 @@ export JAVA_HOME=/path/to/jdk-25
 
 Start the game with the Vulkan graphics API, join a world, and fly up: the LOD
 terrain fills the distance beyond the vanilla render distance.
+
+With `-Dvoxy.debug=true` two client commands exist for a headless session:
+`/voxyresize <w> <h>` and `/voxyleave` (back to the title screen).
+`-Dvoxy.patchVulkanDevice=false` starts the fallback: no LOD renderer, one log
+line that says why.
 
 To get the Vulkan validation output used above without root:
 
