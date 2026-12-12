@@ -24,6 +24,16 @@ public enum VoxyGraphicsBackend {
     private static VoxyGraphicsBackend current = UNKNOWN;
     private static ActiveRenderer activeRenderer = ActiveRenderer.UNAVAILABLE;
     private static boolean nativeRendererAvailable;
+    private static String vulkanUnavailableReason;
+
+    /** Why the Vulkan renderer cannot run on this device, or null. */
+    public static String vulkanUnavailableReason() {
+        return vulkanUnavailableReason;
+    }
+
+    public static void setVulkanUnavailableReason(String reason) {
+        vulkanUnavailableReason = reason;
+    }
 
     public static void initialize(GpuDevice device) {
         String backendName = device.getDeviceInfo().backendName().toLowerCase(Locale.ROOT);
@@ -78,16 +88,16 @@ public enum VoxyGraphicsBackend {
     }
 
     /**
-     * The pure-Vulkan LOD renderer is not usable yet on 26.4: Minecraft creates its
-     * Vulkan device below API level 1.3 (no dynamic rendering, so Voxy records
-     * classic render passes) and Mesa's Intel driver segfaults inside
-     * vkCmdBeginRenderPass2 as soon as a render pass carries Voxy's
-     * depth-stencil attachment. Enabling it needs -Dvoxy.experimentalNativeVulkan=true
-     * and a driver/layer where that pass setup is valid.
+     * Minecraft's Vulkan device is created before any mod runs and it enables
+     * neither VK_KHR_dynamic_rendering, VK_KHR_push_descriptor nor the
+     * vertexPipelineStoresAndAtomics/fragmentStoresAndAtomics features, so Voxy's
+     * Vulkan shaders and passes cannot be created on it (see docs/VULKAN_PORT.md).
+     * -Dvoxy.experimentalNativeVulkan=true forces the attempt on another device.
      */
     public static boolean usesNativeVulkanRenderer() {
-        return current == VULKAN && usesNativeRenderer()
-                && Boolean.getBoolean("voxy.experimentalNativeVulkan");
+        if (current != VULKAN || !usesNativeRenderer()) return false;
+        if (Boolean.getBoolean("voxy.experimentalNativeVulkan")) return true;
+        return vulkanUnavailableReason == null;
     }
 
     public static boolean usesNativeOpenGlRenderer() {

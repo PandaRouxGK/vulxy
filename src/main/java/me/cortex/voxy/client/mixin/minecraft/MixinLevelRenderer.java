@@ -94,7 +94,8 @@ public abstract class MixinLevelRenderer implements IVoxyRenderSystemHolder {
         if (me.cortex.voxy.client.core.backend.VoxyGraphicsBackend.current()
                 == me.cortex.voxy.client.core.backend.VoxyGraphicsBackend.VULKAN
                 && !me.cortex.voxy.client.core.backend.VoxyGraphicsBackend.usesNativeVulkanRenderer()) {
-            Logger.warn("Not creating the Voxy renderer: no usable renderer for the Vulkan device");
+            Logger.warn("Not creating the Voxy renderer: "
+                    + me.cortex.voxy.client.core.backend.VoxyGraphicsBackend.vulkanUnavailableReason());
             return;
         }
         var instance = world.instanceIn;

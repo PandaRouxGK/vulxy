@@ -38,6 +38,10 @@ public class VoxyClient implements ClientModInitializer {
                 if (backend instanceof com.mojang.renderpearl.backend.vulkan.VulkanDevice vkDevice) {
                     me.cortex.voxy.client.core.vk.MinecraftVkHost.register(
                             new me.cortex.voxy.client.core.vk.MinecraftVkHostAdapter(vkDevice));
+                    var physical = vkDevice.vkDevice().getPhysicalDevice();
+                    me.cortex.voxy.client.core.vk.VkDeviceProbe.log(physical, vkDevice.vkDevice());
+                    VoxyGraphicsBackend.setVulkanUnavailableReason(
+                            me.cortex.voxy.client.core.vk.VkDeviceProbe.missingCapabilities(physical, vkDevice.vkDevice()));
                     Logger.info("Voxy: adopted Minecraft's Vulkan device at renderer init");
                 }
             }
