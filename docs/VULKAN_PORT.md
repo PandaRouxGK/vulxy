@@ -217,7 +217,8 @@ future Minecraft build that Voxy cannot extend still gives a working game.
 ## Reproduce
 
 ```
-export JAVA_HOME=/path/to/jdk-25
+# the toolchain used here: Temurin 25.0.5.1+2, kept outside the checkout
+export JAVA_HOME=../../tools/jdk-25
 ./gradlew build
 # jar: build/libs/voxy-0.2.20-beta-<sha>.jar
 # test instance: ../voxy-test (game dir), copy the jar into mods/voxy.jar
