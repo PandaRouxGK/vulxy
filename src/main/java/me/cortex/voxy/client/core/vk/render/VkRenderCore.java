@@ -44,6 +44,8 @@ import java.util.Deque;
 // MC's opaque terrain pass and the rest of its frame. No OpenGL is touched.
 public class VkRenderCore {
     private final WorldEngine worldIn;
+    private static final java.util.concurrent.atomic.AtomicInteger FRAME_LOGS = new java.util.concurrent.atomic.AtomicInteger(3);
+
     private final VkFrameCtx frameCtx;
     private final VkUploadStream uploadStream;
     private final VkDownloadStream downloadStream;
@@ -209,7 +211,9 @@ public class VkRenderCore {
         var crs = Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
         if (crs == null || !crs.initialized) return;
 
-        me.cortex.voxy.common.Logger.info("Voxy VK frame cmd=0x" + Long.toHexString(frameCmd.address()));
+        if (FRAME_LOGS.getAndDecrement() > 0) {
+            me.cortex.voxy.common.Logger.info("Voxy VK frame cmd=0x" + Long.toHexString(frameCmd.address()));
+        }
         this.frameCtx.flushImmediate();
         this.frameCtx.beginFrame(frameCmd);
         try {
