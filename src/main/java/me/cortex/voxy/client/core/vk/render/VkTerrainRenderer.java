@@ -3,6 +3,7 @@ package me.cortex.voxy.client.core.vk.render;
 import me.cortex.voxy.client.core.vk.VkDynamicRendering;
 
 import me.cortex.voxy.client.core.RenderProperties;
+import me.cortex.voxy.client.core.rendering.building.VoxyDebugFluidStats;
 import me.cortex.voxy.client.core.rendering.util.SharedIndexBuffer;
 import me.cortex.voxy.client.core.vk.VkBuffer;
 import me.cortex.voxy.client.core.vk.VkCmd;
@@ -77,6 +78,10 @@ public class VkTerrainRenderer {
     private VkShaderPipeline terrainTranslucent;
     private int pipelineColorFormat = -1, pipelineDepthFormat = -1;
     private static final boolean DEBUG_WATER_NO_BLEND = Boolean.getBoolean("voxy.debugWaterNoBlend");
+    //-Dvoxy.debugFluidMarker=true paints every quad the fluid mesher emitted green.
+    //The bit is baked into the geometry, so no pass tint has to be on.
+    private static final boolean FLUID_MARKER = Boolean.getBoolean("voxy.debugFluidMarker");
+    private int statsFrame;
     //-Dvoxy.debugTranslucentTint=r,g,b paints every fragment of the translucent
     // terrain pass a flat colour. Magenta where the old blue was means this pass
     // draws that water and the fault is in its colour or alpha; no magenta means
@@ -187,6 +192,7 @@ public class VkTerrainRenderer {
         }
         var cardinalLight = net.minecraft.client.Minecraft.getInstance().level.cardinalLighting();
         String vert = VkShaderSource.load("voxy:lod/gl46/quads3.vert", VkShaderSource.defs().props(this.properties)
+                .defIf("VOXY_DEBUG_FLUID_MARKER", FLUID_MARKER)
                 .def("NO_SHADE_FACE_TINT", cardinalLight.up())
                 .def("UP_FACE_TINT", cardinalLight.up())
                 .def("DOWN_FACE_TINT", cardinalLight.down())
@@ -204,6 +210,7 @@ public class VkTerrainRenderer {
         opaque.fragGlsl = VkShaderSource.load("voxy:lod/gl46/quads.frag", VkShaderSource.defs().props(this.properties)
                 .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
                 .defIf("VOXY_DEBUG_OPAQUE_TINT", VoxyDebugPassTint.enabled(VoxyDebugPassTint.Pass.OPAQUE))
+                .defIf("VOXY_DEBUG_FLUID_MARKER", FLUID_MARKER)
                 .build());
         opaque.colorFormat = cf;
         opaque.depthFormat = df;
@@ -246,6 +253,7 @@ public class VkTerrainRenderer {
 
         var translucentDefs = VkShaderSource.defs().props(this.properties)
                 .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
+                .defIf("VOXY_DEBUG_FLUID_MARKER", FLUID_MARKER)
                 .def("TRANSLUCENT");
         //The tint must reach THIS shader, not only the log: the old switch carries
         //its own r,g,b, the shared -Dvoxy.debugPassTint=translucent uses magenta.
@@ -435,6 +443,15 @@ public class VkTerrainRenderer {
             // issues its own COMPUTE|TRANSFER -> DRAW_INDIRECT|VERTEX|FRAGMENT
             // barrier (line ~355) before drawing. The previous computeToAllBarrier
             // here was redundant with that draw barrier and serialised the GPU.
+        }
+
+        if (VoxyDebugFluidStats.enabled() && (this.statsFrame++ % 20) == 0) {
+            //One readback every 20 frames: how many sections the translucent pass
+            //really drew last time. The counts sit at opaque@12, translucent@16,
+            //temporal@20 in drawCountCallBuffer.
+            this.downloadStream.download(viewport.drawCountCallBuffer, 16, 4, (ptr, size) ->
+                    VoxyDebugFluidStats.translucentDraws(MemoryUtil.memGetInt(ptr),
+                            VkViewport.TRANSLUCENT_DRAW_COUNT, this.geometry.getSectionCount()));
         }
 
         if (!this.ctx.vk().hasDrawIndirectCount) {

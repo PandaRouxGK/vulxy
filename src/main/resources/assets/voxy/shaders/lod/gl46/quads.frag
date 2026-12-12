@@ -233,6 +233,15 @@ void main() {
     outColour = vec4(1.0, 1.0, 0.0, 1.0);
     #endif
 
+    #if defined(VOXY_DEBUG_FLUID_MARKER)
+    //-Dvoxy.debugFluidMarker=true: the fluid mesher set bit 63 on every quad it
+    //emitted, so this green comes from the geometry itself. No pass tint is
+    //involved: if no green shows on the water, no water quad was ever emitted.
+    if (((interData.x>>7)&1u)!=0u) {
+        outColour = vec4(0.0, 1.0, 0.0039215686, 1.0);
+    }
+    #endif
+
     #else
     uint modelId = getModelId();
     BlockModel model = modelData[modelId];

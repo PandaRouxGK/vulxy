@@ -32,6 +32,13 @@ uint extractLightId(uint64_t quad) {
     return Eu32(quad, 8, 55);
 }
 
+//Bit 63 is the only bit the format leaves free. The fluid mesher sets it on
+//every quad it emits (-Dvoxy.debugFluidMarker), so the marker is baked into the
+//geometry at emission and needs no pass shader to be switched on.
+bool isFluidMarkerQuad(uint64_t quad) {
+    return ((quad>>63)&1u)!=0u;
+}
+
 bool isQuadEmpty(uint64_t quad) {
     return quad == uint64_t(0);
 }
@@ -79,6 +86,13 @@ uint extractBiomeId(ivec2 quad) {
 
 uint extractLightId(ivec2 quad) {
     return Eu32v(quad, 8, 55);
+}
+
+//Bit 63 is the only bit the format leaves free. The fluid mesher sets it on
+//every quad it emits (-Dvoxy.debugFluidMarker), so the marker is baked into the
+//geometry at emission and needs no pass shader to be switched on.
+bool isFluidMarkerQuad(ivec2 quad) {
+    return (uint(quad.y)>>31)!=0u;
 }
 
 bool isQuadEmpty(ivec2 quad) {

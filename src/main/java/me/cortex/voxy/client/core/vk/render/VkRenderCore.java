@@ -282,6 +282,7 @@ public class VkRenderCore {
             this.uploadStream.tick();
             this.renderDistanceTracker.setCenterAndProcess(viewport.cameraX, viewport.cameraZ);
             this.modelService.tick(900_000);
+            me.cortex.voxy.client.core.rendering.building.VoxyDebugFluidStats.tick();
         } finally {
             this.frameCtx.endFrame();
             this.frameCtx.pollRetired();

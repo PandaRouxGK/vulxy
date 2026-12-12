@@ -1,0 +1,95 @@
+package me.cortex.voxy.client.core.rendering.building;
+
+import me.cortex.voxy.common.Logger;
+
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * Counts the water Voxy really meshes and really submits, once per second.
+ *
+ * <p>-Dvoxy.debugFluidStats=true turns it on; -Dvoxy.debugFluidMarker=true turns
+ * it on too, since the marker is only useful next to these numbers.
+ *
+ * <p>The counts split the near sections (lvl 0, inside Minecraft's own render
+ * distance) from the LOD sections (lvl &gt; 0). Far water that is never meshed
+ * shows up as "lodQuads=0" while "quads" keeps growing, and water that is meshed
+ * but never drawn shows up as "lodQuads&gt;0" with "translucentDraws=0".
+ */
+public final class VoxyDebugFluidStats {
+    private static final boolean ENABLED = Boolean.getBoolean("voxy.debugFluidStats")
+            || Boolean.getBoolean("voxy.debugFluidMarker");
+
+    private static final AtomicLong FLUID_QUADS = new AtomicLong();
+    private static final AtomicLong FLUID_QUADS_LOD = new AtomicLong();
+    private static final AtomicLong FLUID_SECTIONS = new AtomicLong();
+    private static final AtomicLong FLUID_SECTIONS_LOD = new AtomicLong();
+    private static final AtomicLong SECTIONS = new AtomicLong();
+
+    //Filled from the GPU draw-count readback (sections the translucent pass drew).
+    private static volatile int translucentDraws = -1;
+    private static volatile int translucentCap = -1;
+    private static volatile int geometrySections = -1;
+
+    private static long lastLog = System.nanoTime();
+    private static long lastQuads, lastQuadsLod, lastSections, lastSectionsLod, lastSectionsAll;
+
+    private VoxyDebugFluidStats() {
+    }
+
+    public static boolean enabled() {
+        return ENABLED;
+    }
+
+    /** One fluid quad left the mesher. lvl is the section's LOD level. */
+    public static void fluidQuad(int lvl) {
+        if (!ENABLED) return;
+        FLUID_QUADS.incrementAndGet();
+        if (lvl > 0) FLUID_QUADS_LOD.incrementAndGet();
+    }
+
+    /** One section finished meshing; hasFluid says whether it emitted fluid quads. */
+    public static void section(int lvl, boolean hasFluid) {
+        if (!ENABLED) return;
+        SECTIONS.incrementAndGet();
+        if (hasFluid) {
+            FLUID_SECTIONS.incrementAndGet();
+            if (lvl > 0) FLUID_SECTIONS_LOD.incrementAndGet();
+        }
+    }
+
+    /** From the GPU readback: how many sections the translucent pass drew, and its ceiling. */
+    public static void translucentDraws(int draws, int cap, int sections) {
+        translucentDraws = draws;
+        translucentCap = cap;
+        geometrySections = sections;
+    }
+
+    /** Logs one line per second. Called from the render thread. */
+    public static void tick() {
+        if (!ENABLED) return;
+        long now = System.nanoTime();
+        if (now - lastLog < 1_000_000_000L) return;
+        lastLog = now;
+
+        long q = FLUID_QUADS.get();
+        long ql = FLUID_QUADS_LOD.get();
+        long s = FLUID_SECTIONS.get();
+        long sl = FLUID_SECTIONS_LOD.get();
+        long sa = SECTIONS.get();
+
+        Logger.info("Voxy fluid: quads=" + q + " (+" + (q - lastQuads) + ")"
+                + " lodQuads=" + ql + " (+" + (ql - lastQuadsLod) + ")"
+                + " fluidSections=" + s + " (+" + (s - lastSections) + ")"
+                + " lodFluidSections=" + sl + " (+" + (sl - lastSectionsLod) + ")"
+                + " meshedSections=" + sa + " (+" + (sa - lastSectionsAll) + ")"
+                + " translucentDraws=" + translucentDraws
+                + " translucentCap=" + translucentCap
+                + " geometrySections=" + geometrySections);
+
+        lastQuads = q;
+        lastQuadsLod = ql;
+        lastSections = s;
+        lastSectionsLod = sl;
+        lastSectionsAll = sa;
+    }
+}

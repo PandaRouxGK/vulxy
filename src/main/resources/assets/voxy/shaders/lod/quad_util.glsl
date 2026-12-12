@@ -133,6 +133,11 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
     if (generateAttributes) {
         quad.attributeData.x = makeQuadFlags(faceData, modelId, quadSize, model, face);
         quad.attributeData.yzw = makeRemainingAttributes(model, rawQuad, lodLevel, face);
+        #ifdef VOXY_DEBUG_FLUID_MARKER
+        //Bit 7 of the flags word is unused: carry the emission-time fluid marker
+        //to the fragment shader, which paints those quads green.
+        quad.attributeData.x |= uint(isFluidMarkerQuad(rawQuad))<<7;
+        #endif
     }
 
     vec4 textureFaceSize = getFaceSize(faceData);

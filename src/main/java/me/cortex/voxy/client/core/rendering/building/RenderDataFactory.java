@@ -23,6 +23,9 @@ public class RenderDataFactory {
     private static final boolean DISABLE_CULL_SAME_OCCLUDES = false;//TODO: FIX TRANSLUCENTS (e.g. stained glass) breaking on chunk boarders with this set to false (it might be something else????)
 
     private static final boolean VERIFY_MESHING = VoxyCommon.isVerificationFlagOn("verifyMeshing");
+    //-Dvoxy.debugFluidMarker=true marks every quad the fluid mesher emits, so the
+    //shader can paint it green without any pass tint being on.
+    private static final boolean FLUID_MARKER = Boolean.getBoolean("voxy.debugFluidMarker");
 
     //TODO: MAKE a render cache that caches each WorldSection directional face generation, cause then can just pull that directly
     // instead of needing to regen the entire thing
@@ -61,6 +64,10 @@ public class RenderDataFactory {
     private int maxZ;
 
     private int quadCount = 0;
+    //LOD level of the section being meshed, and how many fluid quads it emitted
+    //(both only feed the -Dvoxy.debugFluidStats counter).
+    private int currentLvl;
+    private int fluidQuadsThisSection;
 
     private final OccupancySet occupancy;
 
@@ -69,6 +76,8 @@ public class RenderDataFactory {
         public int auxiliaryPosition = 0;
         public boolean doAuxiliaryFaceOffset = true;
         public int axis = 0;//Y,Z,X
+        //Set while the fluid generators run, so emitQuad knows the quad is water.
+        public boolean fluidQuad;
 
         //Note x, z are in top right
         @Override
@@ -142,6 +151,16 @@ public class RenderDataFactory {
             encodedPosition |= auxPos << (shiftAmount);
 
             long quad = data | Integer.toUnsignedLong(encodedPosition);
+
+            if (this.fluidQuad) {
+                //Bit 63 is the only free bit in the quad format: it carries the
+                //emission-time fluid marker to the shader (see quad_format.glsl).
+                if (FLUID_MARKER) {
+                    quad |= 1L<<63;
+                }
+                RenderDataFactory.this.fluidQuadsThisSection++;
+                VoxyDebugFluidStats.fluidQuad(RenderDataFactory.this.currentLvl);
+            }
 
 
             int bufferIdx = type+(type==2?face:0);//Translucent, double side, directional
@@ -875,8 +894,10 @@ public class RenderDataFactory {
             this.generateYZOpaqueInnerGeometry(axis);
             this.generateYZOpaqueOuterGeometry(axis);
 
+            this.blockMesher.fluidQuad = true;
             this.generateYZFluidInnerGeometry(axis);
             this.generateYZFluidOuterGeometry(axis);
+            this.blockMesher.fluidQuad = false;
             if (CHECK_NEIGHBOR_FACE_OCCLUSION) {
                 this.generateYZNonOpaqueInnerGeometry(axis);
                 this.generateYZNonOpaqueOuterGeometry(axis);
@@ -1626,8 +1647,14 @@ public class RenderDataFactory {
             mesher.finish();
         }
 
+        for (var mesher : this.xAxisMeshers) {
+            mesher.fluidQuad = true;
+        }
         this.generateXInnerFluidGeometry();
         this.generateXOuterFluidGeometry();
+        for (var mesher : this.xAxisMeshers) {
+            mesher.fluidQuad = false;
+        }
 
         for (var mesher : this.xAxisMeshers) {
             mesher.finish();
@@ -1735,6 +1762,8 @@ public class RenderDataFactory {
         Arrays.fill(this.opaqueMasks, 0);
         Arrays.fill(this.nonOpaqueMasks, 0);
         Arrays.fill(this.fluidMasks, 0);
+        this.currentLvl = section.lvl;
+        this.fluidQuadsThisSection = 0;
 
         //Prepare everything
         int neighborMskAndFlags = this.prepareSectionData(section._unsafeGetRawDataArray());
@@ -1755,6 +1784,8 @@ public class RenderDataFactory {
             e.auxData = this.neighboringFaces;
             throw e;
         }
+
+        VoxyDebugFluidStats.section(section.lvl, this.fluidQuadsThisSection != 0);
 
         //We only care if we have quads
         if (this.occupancy != null && section.lvl == 0 /*only generate occupancy for lowest lod level*/ && this.quadCount != 0 && (flags&1) != 0) {
