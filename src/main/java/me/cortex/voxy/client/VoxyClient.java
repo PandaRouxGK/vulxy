@@ -110,6 +110,36 @@ public class VoxyClient implements ClientModInitializer {
             if (VoxyCommon.isAvailable()) {
                 dispatcher.register(VoxyCommands.register());
             }
+            //Test hook: /voxyresize <w> <h> changes the window size in place, which
+            //is the only way to exercise Voxy's resize path on a Wayland session
+            //where no external tool can resize the surface. Off by default.
+            if (Boolean.getBoolean("voxy.debug")) {
+                dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal("voxyresize")
+                        .then(net.fabricmc.fabric.api.client.command.v2.ClientCommands
+                                .argument("w", com.mojang.brigadier.arguments.IntegerArgumentType.integer(64, 8192))
+                                .then(net.fabricmc.fabric.api.client.command.v2.ClientCommands
+                                        .argument("h", com.mojang.brigadier.arguments.IntegerArgumentType.integer(64, 8192))
+                                        .executes(context -> {
+                                            int width = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(context, "w");
+                                            int height = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(context, "h");
+                                            Minecraft.getInstance().getWindow().setWindowed(width, height);
+                                            me.cortex.voxy.common.Logger.info("Voxy debug: window resized to " + width + "x" + height);
+                                            return 1;
+                                        }))));
+                dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal("voxyleave")
+                        .executes(context -> {
+                            me.cortex.voxy.common.Logger.info("Voxy debug: leaving the world");
+                            var mc = Minecraft.getInstance();
+                            //disconnectWithSavingScreen() shows a progress screen and waits on the
+                            //integrated server, which never completes when it is called from a
+                            //command; disconnect() does the same teardown and saves through halt().
+                            mc.execute(() -> {
+                                if (mc.level == null) return;
+                                mc.disconnect(new net.minecraft.client.gui.screens.TitleScreen(), false, false);
+                            });
+                            return 1;
+                        }));
+            }
         });
 
         FabricLoader.getInstance()
