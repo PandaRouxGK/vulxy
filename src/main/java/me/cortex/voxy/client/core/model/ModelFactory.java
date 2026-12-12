@@ -619,6 +619,23 @@ public class ModelFactory {
         //modelFlags |= blockRenderLayer == RenderLayer.getSolid()?0:1;// should discard alpha
         MemoryUtil.memPutInt(uploadPtr, modelFlags); uploadPtr += 4;
 
+        if (isFluid && Boolean.getBoolean("voxy.debugFluid")) {
+            int minA = 255, maxA = -1, written = 0;
+            for (var td : textureData) {
+                for (int i = 0; i < td.colour().length; i++) {
+                    if ((td.depth()[i] & 0xFF) == 0) continue;
+                    int a = td.colour()[i] >>> 24;
+                    minA = Math.min(minA, a);
+                    maxA = Math.max(maxA, a);
+                    written++;
+                }
+            }
+            Logger.info("Voxy fluid bake: " + blockState + " layer=" + layer
+                    + " translucent=" + ((modelFlags & 4) != 0) + " fullyOpaque=" + fullyOpaque
+                    + " writtenPixels=" + written + " alpha=" + minA + ".." + maxA
+                    + " meta=0x" + Long.toHexString(metadata));
+        }
+
 
         //Temporary override to always be non biome specific
         if (tintSources == null) {

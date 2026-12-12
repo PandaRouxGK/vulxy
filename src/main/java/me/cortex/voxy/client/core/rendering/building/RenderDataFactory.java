@@ -181,6 +181,8 @@ public class RenderDataFactory {
         }
     }
 
+    private static final java.util.concurrent.atomic.AtomicInteger DEBUG_FLUID_SECTIONS = new java.util.concurrent.atomic.AtomicInteger();
+
     private final Mesher blockMesher = new Mesher();
     private final Mesher seondaryblockMesher = new Mesher();//Used for dual non-opaque geometry
 
@@ -1754,6 +1756,11 @@ public class RenderDataFactory {
         //We only care if we have quads
         if (this.occupancy != null && section.lvl == 0 /*only generate occupancy for lowest lod level*/ && this.quadCount != 0 && (flags&1) != 0) {
             this.buildOccupancy();
+        }
+
+        if (Boolean.getBoolean("voxy.debugFluid") && this.quadCounters[0] != 0 && DEBUG_FLUID_SECTIONS.getAndIncrement() < 6) {
+            Logger.info("Voxy fluid mesh: section " + WorldEngine.pprintPos(section.key) + " translucent="
+                    + this.quadCounters[0] + " doubled=" + this.quadCounters[1] + " total=" + this.quadCount);
         }
 
         //TODO:NOTE! when doing face culling of translucent blocks,
