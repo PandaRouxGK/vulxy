@@ -128,10 +128,16 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
     BlockModel model = modelData[modelId];
     uint faceData = model.faceData[face];
     bool isFluid = modelIsFluid(model);
-    ivec2 quadSize = isFluid ? ivec2(1) : extractSize(rawQuad);
+    //The span baked by the mesher is the real size of the surface: a fluid quad
+    //that merged 8x4 cells must still be DRAWN as 8x4 cells. Only its texture
+    //stays on one cell, because the fluid baker crops the water tile to a single
+    //cell. Using the one-cell size for the geometry as well left a water sheet
+    //as a single-cell square per merged quad, which is the sea of holes.
+    ivec2 quadSize = extractSize(rawQuad);
+    ivec2 textureQuadSize = isFluid ? ivec2(1) : quadSize;
 
     if (generateAttributes) {
-        quad.attributeData.x = makeQuadFlags(faceData, modelId, quadSize, model, face);
+        quad.attributeData.x = makeQuadFlags(faceData, modelId, textureQuadSize, model, face);
         quad.attributeData.yzw = makeRemainingAttributes(model, rawQuad, lodLevel, face);
         #ifdef VOXY_DEBUG_FLUID_MARKER
         //Bit 7 of the flags word is unused: carry the emission-time fluid marker
@@ -163,10 +169,10 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
     quad.basePoint = (quadStart*lodScale)+vec3(baseSection<<5);
     #ifdef USE_SINGLE_TRI
     quad.quadSizeAddin = (geometryFaceSize.yw + (quadSize - 1)*2);
-    quad.uvSizeAddin = (textureFaceSize.yw + (quadSize - 1)*2);
+    quad.uvSizeAddin = (textureFaceSize.yw + (textureQuadSize - 1)*2);
     #else
     quad.quadSizeAddin = geometryFaceSize.yw + quadSize - 1;
-    quad.uvSizeAddin = textureFaceSize.yw + quadSize - 1;
+    quad.uvSizeAddin = textureFaceSize.yw + textureQuadSize - 1;
     #endif
     quad.uvCorner = textureFaceSize.xz;
     quad.face = face;
