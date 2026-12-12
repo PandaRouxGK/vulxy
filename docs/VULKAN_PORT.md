@@ -299,6 +299,33 @@ Both switches only touch LOD water past the vanilla render distance. The water
 right below the camera stays vanilla, so a test has to look at the far part of
 the water, not at the near part.
 
+### A colour switch, to find where the blue comes from
+
+`-Dvoxy.debugTranslucentTint=r,g,b` (also off by default) paints every fragment
+of the translucent terrain pass a flat colour. `VkTerrainRenderer` hands the
+three values to `quads.frag` as `#define`s when it builds that pipeline, and the
+shader writes `vec4(r, g, b, 1.0)` in place of the sampled, biome-tinted,
+alpha-blended colour. Magenta where the water was means this pass does draw that
+water, and the fault is in its colour or its alpha. No magenta, with
+`Voxy debug: translucent pass painted 255,0,255` in the log, means the pass does
+not draw it and the blue comes from somewhere else.
+
+Checked here in the seed world at 53.9 / 99.6 / 708.4 with
+`-Dvoxy.debugTranslucentTint=255,0,255`: the log line appears, and the water
+pixels the translucent pass draws do turn magenta, 6 to 11 of them under the
+camera, in three views (north, south, west). The open sea in those views stays
+blue and identical to the run without the switch. That is not a failure of the
+switch: this machine keeps render distance 16 (Minecraft rewrites
+`renderDistance` in `options.txt` at startup, so an edit before launch is
+undone), the sea inside 256 blocks is vanilla, and the LOD water that is left
+sits in the fog band at the horizon as a few rows of pixels. A large magenta sea
+cannot be produced here without lowering the render distance, which this client
+resets.
+
+On a machine at render distance 5 the LOD starts 80 blocks out, so the water
+just past that line is close enough to keep its colour under the fog, and the
+switch answers the question in one screenshot.
+
 Still unverified: the same scene on the reporting machine, and the LOD levels
 past 5, which a render distance of 3 or 5 does not reach.
 
