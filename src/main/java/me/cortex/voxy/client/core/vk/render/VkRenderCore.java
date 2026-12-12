@@ -211,7 +211,10 @@ public class VkRenderCore {
     //are this one), so the LOD draws over the vanilla terrain everywhere: a frame that
     //changes that way proves the push constant and the two extra bindings reach the
     //shader. Off by default.
-    private static final int DEBUG_FACE_INDEX = Integer.getInteger("voxy.debugFaceIndex", 0);
+    //-Dvoxy.debugFaceMask=true also forces the index, so one switch turns the whole
+    //debug path on: masked branch, shifted earlier faces (see VkCompositor), counter.
+    private static final int DEBUG_FACE_INDEX = Integer.getInteger("voxy.debugFaceIndex",
+            Boolean.getBoolean("voxy.debugFaceMask") ? 1 : 0);
     private static final java.util.concurrent.atomic.AtomicInteger FACE_MASK_LOGS = new java.util.concurrent.atomic.AtomicInteger(2);
 
     /**
@@ -225,6 +228,18 @@ public class VkRenderCore {
      * <p>Voxy does not drive the loop itself: the caller owns the per-face depth target
      * it renders into and the faces it has finished, see {@link #depthTarget()}.
      */
+    /**
+     * Face-mask entry point for a caller that draws the LOD once per planet face.
+     *
+     * <p>The caller passes only a face index. Voxy keeps its own two depth images, copies
+     * the face's depth into them itself and feeds them to the next face, so the caller
+     * needs no depth view of its own. Passing 0 is the normal single-pass frame.
+     */
+    public void renderFrame(RenderTarget target, MinecraftVkHostAdapter adapter, ChunkRenderMatrices matrices,
+                            double camX, double camY, double camZ, int faceIndex) {
+        this.renderFrame(target, adapter, matrices, camX, camY, camZ, new VkFaceMask(faceIndex, null, null));
+    }
+
     public void renderFrame(RenderTarget target, MinecraftVkHostAdapter adapter, ChunkRenderMatrices matrices,
                             double camX, double camY, double camZ, VkFaceMask faceMask) {
         var frameCmd = adapter.frameCommandBuffer();
@@ -271,7 +286,7 @@ public class VkRenderCore {
             //1. copy MC depth in + stencil mask (also clears the offscreen targets)
             var mask = faceMask;
             if (DEBUG_FACE_INDEX > 0) {
-                mask = new VkFaceMask(DEBUG_FACE_INDEX, rt.mcDepth(), rt.mcDepth());
+                mask = new VkFaceMask(DEBUG_FACE_INDEX, null, null);
             }
             if (mask.faceIndex() > 0 && FACE_MASK_LOGS.getAndDecrement() > 0) {
                 me.cortex.voxy.common.Logger.info("Voxy VK face mask: index=" + mask.faceIndex()
@@ -309,6 +324,13 @@ public class VkRenderCore {
             //6. composite into MC's frame
             this.compositor.offscreenToSampled(viewport);
             this.compositor.composite(rt);
+
+            //6.5 face masking: hand this face's depth to the next face, and report how
+            //many fragments the mask threw away. Nothing runs when the index is 0.
+            if (mask.faceIndex() > 0) {
+                this.compositor.captureFaceDepth(rt);
+            }
+            this.compositor.pollFaceMaskCount(this.downloadStream, mask.faceIndex() > 0);
 
             //7. dynamic CPU work (uploads recycled, model baking, render distance tracking)
             this.uploadStream.tick();

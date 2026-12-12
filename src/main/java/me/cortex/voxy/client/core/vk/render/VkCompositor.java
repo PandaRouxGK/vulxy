@@ -61,9 +61,136 @@ public class VkCompositor {
         this.properties = properties;
         this.useEnvFog = useEnvFog;
         this.compositeParams = new VkBuffer(ctx, 256).zero();
+        //One uint the setup pass atomicAdd's per fragment the face mask throws away.
+        this.faceMaskCounter = new VkBuffer(ctx, 4).zero();
         ctx.flushImmediate();
         this.depthSampler = VkImage2D.createSampler(ctx.vk(), false, false);
         this.colourSampler = VkImage2D.createSampler(ctx.vk(), false, false);
+    }
+
+    //Voxy's own two depth images for planet-face masking. The caller passes only a face
+    //index: after a face Voxy copies Minecraft's depth into one of these, binds it as
+    //binding 1 or 2 on the next face, and owns every layout transition. The copy is a
+    //draw (post/copy_depth.frag) because the image Minecraft hands us has no
+    //TRANSFER_SRC usage to copy from.
+    private VkImage2D[] faceDepthRing;
+    private int faceDepthRingNext;
+    private int faceDepthRingW, faceDepthRingH, faceDepthRingFormat = -1;
+    private VkShaderPipeline depthCopy;
+    private int depthCopyFormat = -1;
+    private VkBuffer faceMaskCounter;
+    //Fragments the face mask threw away, as atomicAdd'ed by the setup pass.
+    private int faceMaskPollFrame;
+    //-Dvoxy.debugFaceMask=true shifts the earlier faces in the setup shader, so the mask
+    //path throws fragments away on a still picture and the counter has something to say.
+    //-Dvoxy.debugFaceMask=false (default) never does that.
+    private static final int FACE_MASK_DEBUG_OFFSET = Boolean.getBoolean("voxy.debugFaceMask")
+            ? Integer.getInteger("voxy.debugFaceMaskOffset", 48) : 0;
+
+    private void ensureFaceDepthRing(VkViewportRT rt) {
+        var viewport = rt.viewport;
+        int format = viewport.depthStencil.format;
+        if (this.faceDepthRing != null && this.faceDepthRingW == viewport.width
+                && this.faceDepthRingH == viewport.height && this.faceDepthRingFormat == format) return;
+        if (this.faceDepthRing != null) {
+            for (var img : this.faceDepthRing) img.free();
+        }
+        int usage = org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+                | org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_SAMPLED_BIT;
+        int aspect = org.lwjgl.vulkan.VK10.VK_IMAGE_ASPECT_DEPTH_BIT
+                | org.lwjgl.vulkan.VK10.VK_IMAGE_ASPECT_STENCIL_BIT;
+        this.faceDepthRing = new VkImage2D[]{
+                new VkImage2D(this.ctx, viewport.width, viewport.height, 1, format, usage, aspect, false),
+                new VkImage2D(this.ctx, viewport.width, viewport.height, 1, format, usage, aspect, false)};
+        this.faceDepthRingNext = 0;
+        this.faceDepthRingW = viewport.width;
+        this.faceDepthRingH = viewport.height;
+        this.faceDepthRingFormat = format;
+        this.ctx.flushImmediate();
+    }
+
+    private void ensureDepthCopyPipeline(VkViewportRT rt) {
+        var viewport = rt.viewport;
+        int format = viewport.depthStencil.format;
+        if (this.depthCopy != null && this.depthCopyFormat == format) return;
+        if (this.depthCopy != null) this.depthCopy.free();
+        var d = new VkShaderPipeline.GfxDesc();
+        d.name = "face-depth-copy";
+        d.vertGlsl = VkShaderSource.load("voxy:post/fullscreen2.vert", VkShaderSource.defs().props(this.properties).build());
+        d.fragGlsl = VkShaderSource.load("voxy:post/copy_depth.frag", VkShaderSource.defs().props(this.properties).build());
+        d.pushConstantBytes = 12;
+        d.colorFormat = viewport.colour.format;
+        d.depthFormat = format;
+        d.stencilFormat = format;
+        d.depthTest = true;
+        d.depthWrite = true;
+        d.depthCompare = VK_COMPARE_OP_ALWAYS;
+        d.colorWrite = false;
+        d.blend = false;
+        d.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+        d.bindings = List.of(VkShaderPipeline.sampler(0));
+        d.renderPassUsage = me.cortex.voxy.client.core.vk.VkRenderPasses.SETUP;
+        this.depthCopy = new VkShaderPipeline(this.ctx, d);
+        this.depthCopyFormat = format;
+    }
+
+    /**
+     * Copy Minecraft's depth of the face just drawn into Voxy's ring, for the next face.
+     * Called by {@link VkRenderCore} only when a face index above 0 is in use.
+     */
+    public void captureFaceDepth(VkViewportRT rt) {
+        this.ensureFaceDepthRing(rt);
+        this.ensureDepthCopyPipeline(rt);
+        var viewport = rt.viewport;
+        var ring = this.faceDepthRing[this.faceDepthRingNext];
+        var cmd = this.ctx.cmd();
+        VkFrameHost.transitionMcImage(cmd, rt.mcDepth(), true,
+                VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        ring.transition(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT,
+                VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+        this.ctx.passes().begin(cmd, me.cortex.voxy.client.core.vk.VkRenderPasses.SETUP,
+                viewport.colour.view, viewport.colour.format,
+                ring.view, ring.format,
+                viewport.width, viewport.height,
+                0f, 0f, 0f, 0f, 0f, 1);
+        this.depthCopy.bind(cmd);
+        VkCmd.setViewportScissor(cmd, viewport.width, viewport.height);
+        try (var b = this.depthCopy.binder()) {
+            b.sampler(0, VkFrameHost.vkView(rt.mcDepth()), this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                    .push(cmd);
+        }
+        try (MemoryStack stack = stackPush()) {
+            var pc = stack.malloc(12);
+            pc.putFloat(0, ((float) viewport.width) / rt.mcWidth());
+            pc.putFloat(4, ((float) viewport.height) / rt.mcHeight());
+            pc.putInt(8, 0);
+            this.depthCopy.pushConstants(cmd, pc);
+        }
+        vkCmdDraw(cmd, 4, 1, 0, 0);
+        this.ctx.passes().end(cmd);
+        ring.transition(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        VkFrameHost.transitionMcImage(cmd, rt.mcDepth(), true,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        this.faceDepthRingNext ^= 1;
+    }
+
+    /** Queue a readback of the masked-fragment counter every 20 frames.
+     *  Only logs while a face mask is in use, so other users never see a line. */
+    private static final boolean FACE_MASK_STATS = Boolean.getBoolean("voxy.debugFaceMaskStats");
+
+    public void pollFaceMaskCount(me.cortex.voxy.client.core.vk.VkDownloadStream download, boolean inUse) {
+        if (!inUse && !FACE_MASK_STATS) return;
+        if ((this.faceMaskPollFrame++ % 20) != 0) return;
+        this.ctx.barrier(VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+        download.download(this.faceMaskCounter, 0, 4,
+                (ptr, size) -> me.cortex.voxy.common.Logger.info("Voxy VK face mask: "
+                        + org.lwjgl.system.MemoryUtil.memGetInt(ptr) + " fragments rejected by the mask"));
     }
 
     private void ensureSetupPipeline(VkViewportRT viewport) {
@@ -72,7 +199,11 @@ public class VkCompositor {
         var d = new VkShaderPipeline.GfxDesc();
         d.name = "depth-setup";
         d.vertGlsl = VkShaderSource.load("voxy:post/fullscreen2.vert", VkShaderSource.defs().props(this.properties).build());
-        d.fragGlsl = VkShaderSource.load("voxy:post/setup_stencil_depth.frag", VkShaderSource.defs().props(this.properties).build());
+        var setupDefs = VkShaderSource.defs().props(this.properties).def("VOXY_FACE_MASK_COUNT");
+        if (FACE_MASK_DEBUG_OFFSET > 0) {
+            setupDefs.def("VOXY_FACE_MASK_DEBUG_OFFSET", Integer.toString(FACE_MASK_DEBUG_OFFSET));
+        }
+        d.fragGlsl = VkShaderSource.load("voxy:post/setup_stencil_depth.frag", setupDefs.build());
         //12 bytes: vec2 scaleFactor + uint faceIndex (see VkFaceMask)
         d.pushConstantBytes = 12;
         d.colorFormat = viewport.viewport.colour.format;
@@ -90,7 +221,7 @@ public class VkCompositor {
         //already drawn. Bindings 1 and 2 are declared by the shader whether the face
         //mask is used or not, so the layout carries them from the start.
         d.bindings = List.of(VkShaderPipeline.sampler(0), VkShaderPipeline.sampler(1),
-                VkShaderPipeline.sampler(2));
+                VkShaderPipeline.sampler(2), VkShaderPipeline.ssbo(3));
         d.renderPassUsage = me.cortex.voxy.client.core.vk.VkRenderPasses.SETUP;
         this.depthSetup = new VkShaderPipeline(this.ctx, d);
         me.cortex.voxy.common.Logger.info("Voxy VK setup pass: " + d.bindings.size()
@@ -180,13 +311,38 @@ public class VkCompositor {
         VkCmd.setViewportScissor(cmd, viewport.width, viewport.height);
         //Without a face mask the two extra bindings point at the same depth as
         //binding 0, which keeps the descriptors valid on the path that never reads them.
-        var faceA = mask.masksFaces() ? mask.depthA() : rt.mcDepth;
-        var faceB = mask.masksFaces() ? mask.depthB() : rt.mcDepth;
+        //The caller may hand in its own earlier-face depths; otherwise the two ring
+        //images Voxy filled are used. With no face mask both point at the current depth,
+        //so the descriptors stay valid on the path that never samples them.
+        boolean ringed = mask.faceIndex() > 0 && !mask.masksFaces();
+        if (ringed) this.ensureFaceDepthRing(rt);
+        GpuTextureView faceA, faceB;
+        long ringA = 0, ringB = 0;
+        if (mask.masksFaces()) {
+            faceA = mask.depthA();
+            faceB = mask.depthB();
+        } else {
+            faceA = rt.mcDepth;
+            faceB = rt.mcDepth;
+        }
+        if (ringed) {
+            ringA = this.faceDepthRing[0].view;
+            ringB = this.faceDepthRing[1].view;
+        }
+        //The counter is zeroed before every setup pass, so the readback is this pass's.
+        vkCmdFillBuffer(cmd, this.faceMaskCounter.buffer, 0, 4, 0);
+        this.ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
         try (var b = this.depthSetup.binder()) {
-            b.sampler(0, VkFrameHost.vkView(rt.mcDepth), this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-                    .sampler(1, VkFrameHost.vkView(faceA), this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-                    .sampler(2, VkFrameHost.vkView(faceB), this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-                    .push(cmd);
+            b.sampler(0, VkFrameHost.vkView(rt.mcDepth), this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            if (ringed) {
+                b.sampler(1, ringA, this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                        .sampler(2, ringB, this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            } else {
+                b.sampler(1, VkFrameHost.vkView(faceA), this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                        .sampler(2, VkFrameHost.vkView(faceB), this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            }
+            b.ssbo(3, this.faceMaskCounter).push(cmd);
         }
         try (MemoryStack stack = stackPush()) {
             var pc = stack.malloc(12);
@@ -290,6 +446,12 @@ public class VkCompositor {
 
     public void free() {
         if (this.depthSetup != null) this.depthSetup.free();
+        if (this.depthCopy != null) this.depthCopy.free();
+        if (this.faceDepthRing != null) {
+            for (var img : this.faceDepthRing) img.free();
+            this.faceDepthRing = null;
+        }
+        if (this.faceMaskCounter != null) this.faceMaskCounter.free();
         if (this.composite != null) this.composite.free();
         //depthSampler/colourSampler come from VkImage2D.createSampler's
         // device-lifetime cache (shared across compositor/SSAO/terrain); never

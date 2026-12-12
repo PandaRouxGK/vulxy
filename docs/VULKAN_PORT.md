@@ -472,3 +472,12 @@ setup pass. It is exposed now, see `docs/voxy-vulkan-face-masking.md` in the Cub
 * `-Dvoxy.debugFaceIndex=1` forces the masked branch with the current depth as both
   earlier faces, which draws the LOD over the vanilla terrain; a frame that changes that
   way proves the push constant and the bindings reach the shader. Off by default.
+
+### The contract, in three lines
+
+1. Pass one thing: `VkRenderCore.renderFrame(..., int faceIndex)` at your opaque
+   render point, with the face you are drawing (0 means "no masking", 1 and up mask).
+2. Voxy keeps its own two depth images: it copies the face's depth itself and feeds it to
+   the next face, so you provide no depth view and no layout.
+3. The only thing reported back is the counter line `Voxy VK face mask: N fragments
+   rejected by the mask`, one per 20 frames while a face index above 0 is in use.
