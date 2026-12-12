@@ -32,33 +32,101 @@ render core and crashes in the Intel driver on the first LOD frame (see below).
 
 ## Open blocker
 
-Minecraft 26.4 creates its Vulkan device below API level 1.3:
+Minecraft creates the Vulkan device before any mod loads, and that device is
+narrower than what Voxy's renderer needs. Everything below is measured on this
+machine (Mesa 26.2.4, Intel Arc A750, Vulkan 1.4.354) with the Khronos validation
+layers enabled.
 
-* `VK_KHR_dynamic_rendering` is not enabled and `vkCmdBeginRendering` /
-  `vkCmdBeginRenderingKHR` are not exported for that device - `vkGetDeviceProcAddr`
-  returns 0 for both, and calling the loader's instance-level pointer crashes
-  inside the driver because it dispatches through the first argument.
-* RenderPearl therefore renders with classic passes (`vkCmdBeginRenderPass2`), and
-  Voxy's old dynamic-rendering pipeline code cannot run.
+### 1. No dynamic rendering (checked first)
 
-The branch converts the Vulkan render core to classic render passes
-(`VkRenderPasses`): one pass per usage (depth clear, setup, load, composite),
-created with the Vulkan 1.2 `vkCreateRenderPass2` / v2 structures, with cached
-framebuffers per image-view set. Pipelines are created against the pass of their
-usage (`VkShaderPipeline.GfxDesc.renderPassUsage`).
+`VK_KHR_dynamic_rendering` and `VK_KHR_dynamic_rendering_local_read` are
+advertised by the GPU (206 device extensions), but Minecraft does not enable them,
+so the entry points do not exist:
 
-With that, recorded passes work for a colour-only attachment, but Mesa 26.2.4
-(`libvulkan_intel.so`) segfaults inside `vkCmdBeginRenderPass2` as soon as the
-pass carries Voxy's `D32_SFLOAT_S8_UINT` depth-stencil attachment (tested with a
-fresh transient command buffer, with and without
-`VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT`, with colour+depth and depth-only passes).
-No exception, no validation message: a native SIGSEGV, so the Java side cannot
-recover. Finishing this needs either
+```
+Voxy VK probe: dynamicRenderingExtension=true, capableVertexPipelineStoresAndAtomics=true, capableFragmentStoresAndAtomics=true
+Voxy VK probe: vkCmdBeginRenderingKHR -> null
+Voxy VK probe: vkCmdEndRenderingKHR -> null
+Voxy VK probe: vkCmdPushDescriptorSetKHR -> null
+Voxy VK probe: vkCmdBeginRenderPass2 -> 0x...
+```
 
-1. the Vulkan validation layers enabled (`VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`,
-   package `vulkan-validationlayers`) to get the exact VUID instead of the crash, or
-2. rendering LODs through RenderPearl's own `createRenderPass` API, which requires
-   Voxy's offscreen targets to become `GpuTexture`s instead of raw `VkImage`s.
+Resolving them through `vkGetDeviceProcAddr` (core name and KHR alias) returns 0
+as well, so the original `vkCmdBeginRendering` path of the port is unreachable on
+this device. Classic render passes are the only option.
+
+### 2. Classic render passes with a depth attachment crash the Intel driver
+
+The core was converted to classic passes (`VkRenderPasses`, v2 structures, one
+pass per usage, cached framebuffers). A pass with a colour attachment only records
+fine. As soon as the pass carries a depth attachment, `libvulkan_intel.so`
+segfaults inside `vkCmdBeginRenderPass2`:
+
+* `D32_SFLOAT_S8_UINT` depth-stencil, colour + depth, on Minecraft's frame command
+  buffer -> SIGSEGV;
+* `D32_SFLOAT` depth only, `VK_IMAGE_ASPECT_DEPTH_BIT`, freshly allocated image,
+  fresh transient command buffer from Minecraft's pool -> SIGSEGV;
+* with and without `VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT` -> SIGSEGV.
+
+No exception and no validation message: the signal is inside the driver, so Java
+cannot recover from it.
+
+### 3. What the validation layers say (`VK_LAYER_KHRONOS_validation`)
+
+The layers are installed from the LunarG SDK archive (no root needed):
+
+```
+~/vulkan-sdk-dl/1.4.363.1/x86_64         # SDK unpacked here
+~/vulk-validate/VkLayer_khronos_validation.json   # copy with an absolute library_path
+VK_LAYER_PATH=~/vulk-validate VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
+```
+
+They reported two real bugs in the port, then the wall:
+
+1. `vkCreateDescriptorSetLayout` returned `VK_ERROR_EXTENSION_NOT_PRESENT`
+   (-1000011001) because the layout used
+   `VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR`: the device does not
+   enable `VK_KHR_push_descriptor`. Fixed: `VkShaderPipeline` now allocates
+   ordinary descriptor sets from a per-pipeline pool (ring of 4096 sets).
+2. `vkCreateGraphicsPipelines` then returned the same error for the `cullraster`
+   pipeline, with the VUID that explains it:
+   "If the vertexPipelineStoresAndAtomics feature is not enabled, then all storage
+   image ... and storage buffer variables in the vertex ... stage must be readonly"
+   and the same for `fragmentStoresAndAtomics` in the fragment stage. Minecraft's
+   device leaves both features disabled; Voxy's cull-raster and terrain shaders
+   write the visibility buffer from those stages.
+
+Device features are fixed when the device is created, so no mod can enable them
+afterwards. This is the wall, not a bug in the port.
+
+### 4. What finishing needs
+
+Either:
+
+* rewrite the visibility-buffer writes as compute kernels (compute always has
+  storage access) and keep the vertex stage read-only - a real shader rework, and
+  the depth-attachment driver crash of point 2 still has to be solved; or
+* move Voxy's offscreen targets to RenderPearl `GpuTexture` objects and draw
+  through the game's own `createRenderPass`, so Voxy never creates a pass of its
+  own; or
+* give Voxy its own `VkDevice` (with the features it needs) and share the colour
+  target with Minecraft through external memory + semaphores (the "weiter"
+  approach, Vulkan-to-Vulkan instead of GL-to-Vulkan).
+
+## Current behaviour on a Vulkan device
+
+Because none of the above is done yet, the mod runs on Vulkan with the LOD
+renderer switched off, and says why in one line:
+
+```
+Not creating the Voxy renderer: Minecraft's Vulkan device does not enable
+VK_KHR_dynamic_rendering
+```
+
+The rest of the mod still initialises on the game's device (context adopted,
+model bakery over Vulkan, world ingestion), so the game is playable and stable.
+`-Dvoxy.experimentalNativeVulkan=true` forces the native renderer for
+experiments; it currently stops at the `cullraster` pipeline.
 
 ## What was done for 26.4
 
