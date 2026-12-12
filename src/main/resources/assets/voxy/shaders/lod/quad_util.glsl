@@ -4,7 +4,7 @@
 
 //How far a water quad grows past its cells, in cell units. Small enough not to move
 //a visible edge, big enough that two neighbours overlap instead of leaving a crack.
-#define FLUID_EDGE_EPSILON 0.25
+#define FLUID_EDGE_EPSILON 0.5
 
 vec3 swizzelDataAxis(uint axis, vec3 data) {
     return mix(mix(data.zxy,data.xzy,bvec3(axis==0)),data,bvec3(axis==1));
