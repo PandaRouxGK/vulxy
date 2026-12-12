@@ -81,6 +81,11 @@ public final class VulkanDevicePatcher {
             }
         }
 
+        //Only used by the periodic statistics line; harmless when unused.
+        if (supportsExtension(physicalDevice, stack, "VK_EXT_memory_budget")) {
+            addExtension(info, "VK_EXT_memory_budget", stack);
+        }
+
         boolean dynamicRenderingFeature = false;
         if (dynamicRendering) {
             dynamicRenderingFeature = enableDynamicRenderingFeature(info, stack);

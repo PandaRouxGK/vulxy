@@ -211,6 +211,7 @@ public class VkRenderCore {
         var crs = Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
         if (crs == null || !crs.initialized) return;
 
+        me.cortex.voxy.client.core.vk.VkStats.frame(this.frameCtx.vk().physicalDevice, this.frameCtx.vk().device);
         if (FRAME_LOGS.getAndDecrement() > 0) {
             me.cortex.voxy.common.Logger.info("Voxy VK frame cmd=0x" + Long.toHexString(frameCmd.address()));
         }
