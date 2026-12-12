@@ -180,6 +180,42 @@ No LOD (expected), vanilla terrain draws normally, no exception, no stats line
 because there is no Vulkan render core. This is the safety net: a driver or a
 future Minecraft build that Voxy cannot extend still gives a working game.
 
+## Fluid check, 2026-12-12
+
+A report of broken water (flat opaque water surface, holes along the coast,
+submerged terrain missing) came from a Windows session on an Arc B580, fresh
+world, render distance 5, no Iris. The water path was then checked here on an
+Arc A750 with the same build and backend.
+
+What the mod does with water, read from the log with `-Dvoxy.debugFluid=true`:
+
+* Bake: `minecraft:water` gives `layer=TRANSLUCENT translucent=true
+  fullyOpaque=false alpha=180..180` and metadata `0x33` (biome tint, translucent,
+  isFluid, cullsSame). Lava bakes as `CUTOUT`, which is opaque in vanilla too.
+* Mesh: sections that hold water get translucent quads (for example 37 and 53 in
+  one section), the bucket the translucent pass draws.
+* Draw: the Vulkan translucent pipeline is the only blended one, and water quads
+  reach it (`getQuadTyping` returns 0 for a translucent model).
+
+A/B on one fixed camera pose in `voxy-test`, on a real coast at -64/-160 and on a
+built pond with gold and black concrete under one block of water:
+
+* Voxy on at render distance 5 (all LOD) against Voxy off at 20 (all vanilla):
+  mean absolute channel difference per screen cell is 0 over the whole water
+  area, at most 18 in the terrain silhouette.
+* The gold floor still shows through one block of LOD water: 13 492 gold pixels
+  with Voxy against 5 714 without it, so the LOD frame shows more floor, not
+  less.
+
+So on this machine the LOD water is translucent and matches vanilla, and the
+reported artifact did not reproduce. Still unverified: the same scene on the
+reporting machine, and water in a section whose only quads are translucent
+(nothing but ocean surface, no land).
+
+To collect data on another machine, start the game with
+`-Dvoxy.debugFluid=true`, then send the `Voxy fluid bake:` and `Voxy fluid
+mesh:` lines together with a screenshot.
+
 ## Regressions against 26.3
 
 * Iris shader-pack hooks were removed (the 1.12 API changed too much).
