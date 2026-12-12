@@ -362,6 +362,10 @@ public class ModelFactory {
         }
     }
 
+    //-1 keeps the baked alpha; read once at startup
+    private static final int FLUID_ALPHA_OVERRIDE = Math.clamp(Integer.getInteger("voxy.debugWaterAlpha", -1), -1, 255);
+    private static final java.util.concurrent.atomic.AtomicBoolean FLUID_ALPHA_LOGGED = new java.util.concurrent.atomic.AtomicBoolean();
+
     private ModelBakeResultUpload processTextureBakeResult(int blockId, BlockState blockState, ColourDepthTextureData[] textureData, boolean isShaded, boolean darkenedTinting, ChunkSectionLayer layer) {
         if (this.idMappings[blockId] != -1) {
             //This should be impossible to reach as it means that multiple bakes for the same blockId happened and where inflight at the same time!
@@ -618,6 +622,24 @@ public class ModelFactory {
 
         //modelFlags |= blockRenderLayer == RenderLayer.getSolid()?0:1;// should discard alpha
         MemoryUtil.memPutInt(uploadPtr, modelFlags); uploadPtr += 4;
+
+        //-Dvoxy.debugWaterAlpha=<0..255> forces the alpha of fluid pixels in the
+        //baked model texture, which is where the 180 of water comes from. It is
+        //here so a machine whose water looks solid can be told apart: if a low
+        //value makes the water clear, blending works and the value is the cause;
+        //if nothing changes, the blend is ignored by the driver.
+        if (isFluid && FLUID_ALPHA_OVERRIDE >= 0) {
+            for (var td : textureData) {
+                int[] clr = td.colour();
+                for (int i = 0; i < clr.length; i++) {
+                    if ((clr[i] >>> 24) == 0) continue;//leave unwritten pixels alone
+                    clr[i] = (clr[i] & 0x00FFFFFF) | (FLUID_ALPHA_OVERRIDE << 24);
+                }
+            }
+            if (FLUID_ALPHA_LOGGED.compareAndSet(false, true)) {
+                Logger.info("Voxy debug: fluid alpha forced to " + FLUID_ALPHA_OVERRIDE);
+            }
+        }
 
         if (isFluid && Boolean.getBoolean("voxy.debugFluid")) {
             int minA = 255, maxA = -1, written = 0;

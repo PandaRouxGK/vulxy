@@ -75,6 +75,7 @@ public class VkTerrainRenderer {
     private VkShaderPipeline terrainOpaque;
     private VkShaderPipeline terrainTranslucent;
     private int pipelineColorFormat = -1, pipelineDepthFormat = -1;
+    private static final boolean DEBUG_WATER_NO_BLEND = Boolean.getBoolean("voxy.debugWaterNoBlend");
 
     public VkTerrainRenderer(VkFrameCtx ctx, VkUploadStream uploadStream, VkDownloadStream downloadStream,
                              RenderProperties properties, VkSectionGeometryData geometry, VkModelStore modelStore) {
@@ -202,7 +203,13 @@ public class VkTerrainRenderer {
         translucent.depthTest = true;
         translucent.depthWrite = true;
         translucent.depthCompare = VkCmd.closerEqual(this.properties);
-        translucent.blend = true;
+        //-Dvoxy.debugWaterNoBlend=true draws the translucent pass with blending
+        //off, so water turns solid where the pass reaches the screen: if it stays
+        //the same, the machine is not drawing this pass at all.
+        translucent.blend = !DEBUG_WATER_NO_BLEND;
+        if (DEBUG_WATER_NO_BLEND) {
+            me.cortex.voxy.common.Logger.info("Voxy debug: translucent pass drawn without blending");
+        }
         translucent.stencilTestEqual1 = true;
         translucent.bindings = bindings;
         this.terrainTranslucent = new VkShaderPipeline(this.ctx, translucent);
