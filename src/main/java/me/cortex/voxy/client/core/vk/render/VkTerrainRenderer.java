@@ -88,7 +88,11 @@ public class VkTerrainRenderer {
     private static boolean debugNoCullLogged = false;
     //-Dvoxy.debugFluidMarker=true paints every quad the fluid mesher emitted green.
     //The bit is baked into the geometry, so no pass tint has to be on.
-    private static final boolean FLUID_MARKER = Boolean.getBoolean("voxy.debugFluidMarker");
+    //Same two names as RenderDataFactory: the geometry carries the mark, and this
+    //side turns on the shader define that paints it. Reading only the old name here
+    //is why -Dvoxy.debugWaterOnly painted nothing while the mark was in the quads.
+    private static final boolean FLUID_MARKER = Boolean.getBoolean("voxy.debugFluidMarker")
+            || Boolean.getBoolean("voxy.debugWaterOnly");
     private int statsFrame;
     private int waterQuadStatsFrame;
     //One uint the translucent vertex shader adds to, per marked quad (debug only).

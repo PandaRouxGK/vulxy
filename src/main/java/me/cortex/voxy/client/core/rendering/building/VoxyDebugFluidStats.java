@@ -17,7 +17,8 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class VoxyDebugFluidStats {
     private static final boolean ENABLED = Boolean.getBoolean("voxy.debugFluidStats")
-            || Boolean.getBoolean("voxy.debugFluidMarker");
+            || Boolean.getBoolean("voxy.debugFluidMarker")
+            || Boolean.getBoolean("voxy.debugWaterOnly");
 
     private static final AtomicLong FLUID_QUADS = new AtomicLong();
     private static final AtomicLong FLUID_QUADS_LOD = new AtomicLong();
