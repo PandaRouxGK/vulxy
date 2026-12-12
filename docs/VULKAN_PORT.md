@@ -238,6 +238,36 @@ sea at (-64,100,-229.5) facing north at a cut coast, then again at eye level
 * From 100 blocks up at pitch -12: 0 to 19 per channel, 46 in one cell at the far
   shore edge.
 
+### The `doubled` counter
+
+`-Dvoxy.debugFluid` used to print a field named `doubled`. It is not a duplicate
+count. `quadCounters` has one slot per geometry bucket: `emitQuad` sets
+`bufferIdx` to 0 for translucent, 1 for double-sided, and 2..7 for the six face
+directions. So the field is the number of double-sided quads in the section
+(grass, flowers and the other cross models). The line now says `doubleSided` and
+also prints `faces`, the single-sided quads. `translucent=2 doubled=46 total=500`
+in the report is 2 water quads and 46 cross-model quads in one section.
+
+### With the reported seed
+
+The seed from the report (-544800896489296177) was rebuilt as a fresh save: a
+copy of `level.dat` plus `data/minecraft/world_gen_settings.dat` with only the
+seed long replaced (that file holds the seed in 26.4, not `level.dat`), then the
+terrain regenerates from that seed. At
+53.9 / 99.6 / 708.4 facing north, the scene is the reported one: water under the
+camera, a grass coast with bays about 100 blocks north, water at y=62.
+
+Voxy on at 5 against Voxy off at 16 at that pose: 0 to 2/255 over most of the
+frame, and 9 to 66 in one band along the shoreline (row 5 of 10 at pitch 0, row
+7 at pitch -15), where the coarse LOD shoreline cuts across the fine one. Water
+pixels: mean (56,72,131) vanilla against (57,73,131) Voxy, standard deviation
+18.0 against 19.5, so the sea floor shows through with the same contrast.
+
+Counts at that pose, Voxy on: `translucent=10 doubleSided=9 faces=339 total=358`
+for one section, up to `translucent=39 doubleSided=167` at 64-block detail. The
+report had `translucent=11 doubled=9` and up to `translucent=64 doubled=131`, so
+the same range, and no section shows a quad counted twice.
+
 Still unverified: the same scene on the reporting machine, and the LOD levels
 past 5, which a render distance of 3 or 5 does not reach.
 
