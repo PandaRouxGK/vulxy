@@ -64,6 +64,13 @@ void main() {
 
     //if the section was visible this frame
     bool shouldRender = (dat&0x7fffffffu) == frameId;
+#ifdef VOXY_WATER_FORCE_VISIBLE
+    //Test only: a section that carries translucent quads counts as visible, whatever the
+    //visibility buffer says. If magenta then appears at the centre, this was the cause.
+    if ((meta.b.x&0xFFFFu) != 0) {
+        shouldRender = true;
+    }
+#endif
     bool renderTemporally = (dat&0x80000000u)==0;// means, if it was not visible last frame
 
 

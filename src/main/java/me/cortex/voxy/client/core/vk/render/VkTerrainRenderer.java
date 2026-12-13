@@ -176,6 +176,9 @@ public class VkTerrainRenderer {
                         //opaque command raised the seam step from 2.3 to 4.2 px.
                         //-Dvoxy.waterInOpaque=true brings the plain command back.
                         .defIf("VOXY_WATER_IN_OPAQUE", Boolean.getBoolean("voxy.waterInOpaque"))
+                        //-Dvoxy.waterForceVisible=true: a section with translucent quads counts
+                        //as visible even when the visibility buffer does not mark it.
+                        .defIf("VOXY_WATER_FORCE_VISIBLE", Boolean.getBoolean("voxy.waterForceVisible"))
                         .build()),
                 0, List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1), VkShaderPipeline.ssbo(2),
                         VkShaderPipeline.ssbo(3), VkShaderPipeline.ssbo(4), VkShaderPipeline.ssbo(5),
