@@ -4,8 +4,9 @@ layout(location = 0) out vec4 outColour;
 
 void main() {
 #ifdef VOXY_FLATWATER_TINT
-    //Probe: flat magenta, so the pixel counter can see this pass and nothing else.
-    outColour = vec4(1.0, 0.0, 1.0, 1.0);
+    //Probe: pure green, a colour no other Voxy path uses, so the counter cannot confuse
+    //this pass with the magenta test tint of the old water path.
+    outColour = vec4(0.0, 1.0, 0.0, 1.0);
 #else
     //Open sea seen from far away: one blue, no texture, no mip, no blending.
     outColour = vec4(0.05, 0.18, 0.44, 1.0);

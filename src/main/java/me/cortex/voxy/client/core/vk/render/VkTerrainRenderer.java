@@ -786,6 +786,10 @@ public class VkTerrainRenderer {
 
     /** The flat draw alone: pipeline, window, scissor and one instanced draw in the open scope. */
     private void drawFlatWater(VkCommandBuffer cmd, VkViewport viewport, int quads) {
+        if ((this.flatWaterCalls++ % 120) == 0) {
+            me.cortex.voxy.common.Logger.info("Voxy flatwater window: viewport=" + viewport.width + "x"
+                    + viewport.height + " colourImage=" + viewport.colour.width + "x" + viewport.colour.height);
+        }
         this.flatWaterPipeline.bind(cmd);
         VkCmd.setViewportScissor(cmd, viewport.width, viewport.height);
         try (var b = this.flatWaterPipeline.binder()) {
