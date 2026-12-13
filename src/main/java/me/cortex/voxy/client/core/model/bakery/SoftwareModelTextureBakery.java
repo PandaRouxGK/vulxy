@@ -2,6 +2,7 @@ package me.cortex.voxy.client.core.model.bakery;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.renderpearl.api.GpuFormat;
+import me.cortex.voxy.client.core.model.FluidAnimation;
 import me.cortex.voxy.client.core.model.ModelFactory;
 import me.cortex.voxy.common.util.UnsafeUtil;
 import net.minecraft.client.Minecraft;
@@ -42,6 +43,12 @@ public class SoftwareModelTextureBakery {
     private final ReuseVertexConsumer translucentVC = new ReuseVertexConsumer(1/*has discard*/);
     private final SoftwareRasterizer rasterizer = new SoftwareRasterizer(ModelFactory.MODEL_TEXTURE_SIZE);
 
+    //CPU copy of the block atlas, kept so an animated fluid frame can be written
+    //into it before that model is baked again (see FluidAnimation).
+    private int[] atlasTexels;
+    private int atlasWidth;
+    private int atlasHeight;
+
     private final FluidRenderer fr;
     public SoftwareModelTextureBakery() {
         this.fr = new FluidRenderer(Minecraft.getInstance().getModelManager().getFluidStateModelSet());
@@ -67,6 +74,28 @@ public class SoftwareModelTextureBakery {
         //readback lives behind the IAtlasTextureReader seam.
         var texture = IAtlasTextureReader.INSTANCE().read(tex, width, height);
         this.rasterizer.setSamplerTexture(texture, width, height);
+        this.atlasTexels = texture;
+        this.atlasWidth = width;
+        this.atlasHeight = height;
+    }
+
+    /** The CPU copy of the block atlas, null before {@link #setupTexture()}. */
+    public int[] atlasTexels() {
+        return this.atlasTexels;
+    }
+
+    public int atlasWidth() {
+        return this.atlasWidth;
+    }
+
+    public int atlasHeight() {
+        return this.atlasHeight;
+    }
+
+    /** Writes one animation frame into the CPU atlas copy, so the next bake uses it. */
+    public void setFluidFrame(FluidAnimation animation, int frame) {
+        if (this.atlasTexels == null) throw new IllegalStateException("The block atlas was not read");
+        animation.writeFrame(frame, this.atlasTexels);
     }
 
     private void bakeBlockModel(BlockState state) {

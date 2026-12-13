@@ -48,6 +48,12 @@ public class ModelBakerySubsystem {
         if (this.processingThreadException != null) {
             throw new RuntimeException(this.processingThreadException);
         }
+        //The water and lava of the LOD follow the client tick, so a frame that
+        //changes needs the bake thread awake to re-bake that fluid's texture.
+        var level = net.minecraft.client.Minecraft.getInstance().level;
+        if (level != null && this.factory.setClientTick(level.getGameTime())) {
+            LockSupport.unpark(this.processingThread);
+        }
         this.factory.processUploads();
     }
 

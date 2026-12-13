@@ -125,6 +125,16 @@ public class ModelFactory {
 
     private final ConcurrentLinkedDeque<BlockBake> bakeQueue = new ConcurrentLinkedDeque<>();
 
+    //A baked fluid texture holds one frame of its animated sprite, so it would look
+    //dead next to the near water. Every fluid model that uses an animated sprite is
+    //kept here and re-baked when the frame of that sprite changes.
+    private final List<AnimatedFluid> animatedFluids = new ArrayList<>();
+    //The client tick the render thread last saw; read by the bake thread.
+    private volatile long clientTick;
+
+    private record AnimatedFluid(int modelId, BlockState state, boolean darkened,
+                                 ColourDepthTextureData[] textureData, FluidAnimation animation) {}
+
     private final ConcurrentLinkedDeque<ResultUploader> uploadResults = new ConcurrentLinkedDeque<>();
 
     private Object2IntMap<BlockState> customBlockStateIdMapping;
@@ -302,6 +312,7 @@ public class ModelFactory {
     }
 
     public boolean processAllThings() {
+        this.processFluidAnimations();
         var biomeEntry = this.biomeQueue.poll();
         while (biomeEntry != null) {
             var biomeRegistry = Minecraft.getInstance().level.registryAccess().lookupOrThrow(Registries.BIOME);
@@ -681,6 +692,10 @@ public class ModelFactory {
 
         //have 32 bytes of free space after here
 
+        if (isFluid) {
+            this.registerFluidAnimation(modelId, blockState, darkenedTinting, textureData);
+        }
+
         //install the custom mapping id if it exists
         if (this.customBlockStateIdMapping != null && this.customBlockStateIdMapping.containsKey(blockState)) {
             MemoryUtil.memPutInt(uploadPtr, this.customBlockStateIdMapping.getInt(blockState));
@@ -714,6 +729,85 @@ public class ModelFactory {
         this.blockStatesInFlightLock.unlock();
 
         return uploadResult;
+    }
+
+    private void registerFluidAnimation(int modelId, BlockState state, boolean darkened, ColourDepthTextureData[] textureData) {
+        if (this.bakery2.atlasTexels() == null) return;
+        var sprite = Minecraft.getInstance().getModelManager()
+                .getFluidStateModelSet()
+                .get(state.getFluidState())
+                .stillMaterial()
+                .sprite();
+        FluidAnimation animation = FluidAnimation.of(sprite, this.bakery2.atlasWidth(), this.bakery2.atlasHeight());
+        if (animation == null) return;//Static fluid texture, nothing to animate
+        this.animatedFluids.add(new AnimatedFluid(modelId, state, darkened, textureData, animation));
+    }
+
+    /**
+     * Sets the client tick the fluids follow. Called from the render thread; the
+     * bake thread does the work when it is unparked. Returns true when the tick
+     * moved and there is something to animate.
+     */
+    public boolean setClientTick(long tick) {
+        if (tick == this.clientTick) return false;
+        this.clientTick = tick;
+        return !this.animatedFluids.isEmpty();
+    }
+
+    //Runs on the bake thread. Writes the current frame of every animated fluid into
+    //the CPU atlas copy and bakes that fluid's models again. The depth data does not
+    //change with the frame, so the meshes stay valid and only the texture is uploaded.
+    private void processFluidAnimations() {
+        if (this.animatedFluids.isEmpty()) return;
+        long tick = this.clientTick;
+        List<FluidAnimation> handled = new ArrayList<>();
+        for (var fluid : this.animatedFluids) {
+            if (handled.contains(fluid.animation)) continue;
+            handled.add(fluid.animation);
+            int frame = fluid.animation.frameAt(tick);
+            if (frame == fluid.animation.uploadedFrame()) continue;
+            this.bakery2.setFluidFrame(fluid.animation, frame);
+            for (var other : this.animatedFluids) {
+                if (other.animation == fluid.animation) this.rebakeFluidTexture(other);
+            }
+            fluid.animation.setUploadedFrame(frame);
+        }
+    }
+
+    private void rebakeFluidTexture(AnimatedFluid fluid) {
+        this.bakery2.renderToOutput(fluid.state, this.bakeScratchBuffer);
+        long ptr = this.bakeScratchBuffer;
+        final int FACE_SIZE = MODEL_TEXTURE_SIZE * MODEL_TEXTURE_SIZE;
+        for (int face = 0; face < 6; face++) {
+            long faceDataPtr = ptr + (FACE_SIZE * 4L) * face * 2;
+            int[] colour = fluid.textureData[face].colour();
+            for (int i = 0; i < FACE_SIZE; i++) {
+                colour[i] = (int) MemoryUtil.memGetLong(faceDataPtr + i * 8L);
+            }
+        }
+        var upload = new ModelTextureUpload(fluid.modelId, new MemoryBuffer((2L*3*computeSizeWithMips(MODEL_TEXTURE_SIZE))*4));
+        MipGen.putTextures(fluid.darkened, fluid.textureData, upload.texture);
+        this.uploadResults.add(upload);
+    }
+
+    private static final class ModelTextureUpload implements ResultUploader {
+        private final int modelId;
+        private final MemoryBuffer texture;
+
+        private ModelTextureUpload(int modelId, MemoryBuffer texture) {
+            this.modelId = modelId;
+            this.texture = texture;
+        }
+
+        @Override
+        public void upload(IModelStore store) {
+            store.uploadModelTexture(this.modelId, this.texture);
+        }
+
+        @Override
+        public void free() {
+            this.texture.free();
+        }
     }
 
     private static int getBlockLightEmission(BlockState state) {
