@@ -292,6 +292,11 @@ public class VkTerrainRenderer {
             //Draws the water at alpha 0, so the frame shows what is behind it.
             translucentDefs.def("VOXY_DEBUG_WATER_INVISIBLE");
         }
+        if (Boolean.getBoolean("voxy.debugWaterTint")) {
+            //Paints every fluid quad magenta, whichever pass draws it.
+            translucentDefs.def("VOXY_DEBUG_WATER_TINT");
+            Logger.info("Voxy debug: water quads painted magenta");
+        }
         if (Boolean.getBoolean("voxy.debugWaterFace")) {
             //Paints the water surface green and every other water face red.
             translucentDefs.def("VOXY_DEBUG_WATER_FACE");

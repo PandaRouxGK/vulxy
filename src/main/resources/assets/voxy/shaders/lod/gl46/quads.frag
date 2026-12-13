@@ -344,6 +344,15 @@ void main() {
     outColour = vec4(float(hash&15u)/15, float((hash>>4)&15u)/15, float((hash>>8)&15u)/15, 0);
     #endif
 
+    #ifdef VOXY_DEBUG_WATER_TINT
+    //-Dvoxy.debugWaterTint=true paints every fluid quad a vivid magenta, whatever pass
+    //draws it. The water of the terrain LOD shows up on a colour no other block has, so a
+    //capture says where that water starts and where it stops.
+    if (isFluidQuad) {
+        outColour = vec4(1.0, 0.0, 1.0, 1.0);
+    }
+    #endif
+
     #if defined(TRANSLUCENT) && defined(VOXY_DEBUG_WATER_FACE)
     //-Dvoxy.debugWaterFace=true: the water surface (face 1) in green, every other
     //water face in red. A card standing in the sky is a side face if it is red.
