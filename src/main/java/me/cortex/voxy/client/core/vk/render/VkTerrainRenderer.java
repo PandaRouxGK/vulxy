@@ -294,6 +294,9 @@ public class VkTerrainRenderer {
         var translucentDefs = VkShaderSource.defs().props(this.properties)
                 .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
                 .defIf("VOXY_DEBUG_FLUID_MARKER", FLUID_MARKER)
+                //-Dvoxy.waterNoFragmentReject=true: water quads skip the atlas, face and
+                //biome rejects and come out flat opaque magenta.
+                .defIf("VOXY_WATER_NO_REJECT", Boolean.getBoolean("voxy.waterNoFragmentReject"))
                 .def("TRANSLUCENT");
         if (Boolean.getBoolean("voxy.debugWaterInvisible")) {
             //Draws the water at alpha 0, so the frame shows what is behind it.

@@ -234,6 +234,14 @@ void main() {
     //The minimum bounding texture holds the depth of the vanilla world behind this
     //pixel (it is FAR where vanilla drew nothing). The water below reads it too.
     //Check the minimum bounding texture and ensure we are greater than it
+    //Runtime form of the water test switch: the shader needs a value even when the
+    //define is absent, or the module does not compile.
+    #ifdef VOXY_WATER_NO_REJECT
+    #define WATER_NO_REJECT true
+    #else
+    #define WATER_NO_REJECT false
+    #endif
+
     #ifndef VOXY_DEBUG_NO_CHUNK_BOUND
     //-Dvoxy.debugNoChunkBound=true: this test is skipped, so the frame shows which
     //fragments the vanilla chunk bounds throw away. Never on by default.
@@ -251,7 +259,8 @@ void main() {
     if (useDiscard() && (textureLod(blockModelAtlas, texPos, 0).a <= 0.1f)) {
     //if (useDiscard() && (colour.a <= 0.1f)) {
     #else
-    if (textureLod(blockModelAtlas, texPos, 0).a == 0.0f) {
+    //-Dvoxy.waterNoFragmentReject=true: a water quad is never dropped by the atlas sample.
+    if (!(isFluidQuad && WATER_NO_REJECT) && textureLod(blockModelAtlas, texPos, 0).a == 0.0f) {
     #endif
         //This is stupidly stupidly bad for divergence
         //TODO: FIXME, basicly what this do is sample the exact pixel (no lod) for discarding, this stops mipmapping fucking it over
@@ -280,18 +289,25 @@ void main() {
     #ifdef PATCHED_SHADER
     bool isWater = isFluidQuad;
     #else
-    bool isWater = isFluidQuad && interData.z != 0u;
+    //A far water quad can carry biome id 0. Treat that as water, not as nothing.
+    bool isWater = isFluidQuad && (WATER_NO_REJECT || interData.z != 0u);
     #endif
     #ifdef VOXY_WATER_TOP_ONLY
     //Only the surface of the water is drawn at LOD range. A water side face there is a
     //wall standing in the sea, and the mesher can emit one far from any bank: it shows
     //as a vertical rectangle in open water. The surface always covers the water column,
     //so dropping the walls loses no surface.
-    if (isFluidQuad && ((interData.x>>4)&7u) != 1u) {
+    if (isFluidQuad && !WATER_NO_REJECT && ((interData.x>>4)&7u) != 1u) {
         VOXY_DISCARD_FRAGMENT();
     }
     #endif
     if (isWater) {
+#ifdef VOXY_WATER_NO_REJECT
+        //Flat opaque magenta, no fog, no absorption: the test that says whether the water
+        //fragment runs at all at LOD range.
+        colour = vec4(1.0f, 0.0f, 1.0f, 1.0f);
+        return;
+#endif
         //Transparency by the thickness of the water the ray goes through. Vanilla water
         //shows the bed on a shallow bank and turns into blue over deep water; a single
         //alpha cannot do both, and at 0.90 the sheet hid the bed everywhere. The alpha is
