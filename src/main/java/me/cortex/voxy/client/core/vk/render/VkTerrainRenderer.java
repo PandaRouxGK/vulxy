@@ -225,6 +225,10 @@ public class VkTerrainRenderer {
         flatDesc.depthWrite = false;
         flatDesc.depthCompare = org.lwjgl.vulkan.VK10.VK_COMPARE_OP_LESS_OR_EQUAL;
         flatDesc.blend = false;
+        //Same stencil as the LOD terrain: the compositor only copies pixels the terrain marked with
+        //1, so the flat water draws where that mark is and never marks vanilla pixels itself.
+        flatDesc.stencilTestEqual1 = true;
+        flatDesc.stencilWriteAlways1 = false;
         this.flatWaterPipeline = new VkShaderPipeline(this.ctx, flatDesc);
         this.flatWaterBuffer = new VkBuffer(this.ctx, 24L * 200_000);
 
