@@ -1844,6 +1844,7 @@ public class RenderDataFactory {
         }
 
         VoxyDebugFluidStats.section(section.lvl, this.fluidQuadsThisSection != 0);
+        VoxyDebugFluidStats.histo(section.lvl, section.x, section.z, this.fluidQuadsThisSection != 0);
         if (VoxyDebugFluidStats.enabled() && section.lvl >= 1 && this.fluidQuadsThisSection != 0
                 && this.oMaxX != Integer.MIN_VALUE && BOX_LOGS.getAndIncrement() < 3) {
             //World boxes: the section origin plus the local box times the cell size.

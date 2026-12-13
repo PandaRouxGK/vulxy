@@ -49,6 +49,36 @@ public final class VoxyDebugFluidStats {
         }
     }
 
+    //Angular histogram around the test pose: 8 sectors of 45 degrees (sector 0 = north),
+    //4 bands of 256 blocks. Counts sections cooked and sections that carry water.
+    private static final double POSE_X = 53.894, POSE_Z = 708.445;
+    private static final AtomicLong[][] HISTO_SECTIONS = new AtomicLong[8][4];
+    private static final AtomicLong[][] HISTO_WATER = new AtomicLong[8][4];
+    static {
+        for (int s = 0; s < 8; s++) {
+            for (int b = 0; b < 4; b++) {
+                HISTO_SECTIONS[s][b] = new AtomicLong();
+                HISTO_WATER[s][b] = new AtomicLong();
+            }
+        }
+    }
+
+    /** One section cooked: where it sits around the pose, and whether it carries water. */
+    public static void histo(int lvl, int secX, int secZ, boolean hasWater) {
+        if (!ENABLED) return;
+        double cx = (secX << (5 + lvl)) + (16 << lvl);
+        double cz = (secZ << (5 + lvl)) + (16 << lvl);
+        double dx = cx - POSE_X, dz = cz - POSE_Z;
+        double dist = Math.sqrt(dx * dx + dz * dz);
+        int band = (int) (dist / 256.0);
+        if (band > 3) band = 3;
+        double bearing = Math.toDegrees(Math.atan2(dx, -dz));
+        int sector = (int) Math.floor(((bearing + 22.5 + 360.0) % 360.0) / 45.0);
+        if (sector > 7) sector = 7;
+        HISTO_SECTIONS[sector][band].incrementAndGet();
+        if (hasWater) HISTO_WATER[sector][band].incrementAndGet();
+    }
+
     private static long lastLog = System.nanoTime();
     private static long lastQuads, lastQuadsLod, lastSections, lastSectionsLod, lastSectionsAll;
 
@@ -126,6 +156,18 @@ public final class VoxyDebugFluidStats {
                 + " translucentCap=" + translucentCap
                 + " waterQuadsDrawn=" + waterQuadsDrawn
                 + " geometrySections=" + geometrySections);
+
+        StringBuilder hb = new StringBuilder("Voxy histo:");
+        String[] names = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+        for (int s = 0; s < 8; s++) {
+            hb.append(' ').append(names[s]).append('[');
+            for (int b = 0; b < 4; b++) {
+                if (b > 0) hb.append(' ');
+                hb.append(HISTO_SECTIONS[s][b].get()).append('/').append(HISTO_WATER[s][b].get());
+            }
+            hb.append(']');
+        }
+        Logger.info(hb.toString());
 
         StringBuilder sb = new StringBuilder("Voxy levels:");
         for (int i = 0; i < LEVELS; i++) {
