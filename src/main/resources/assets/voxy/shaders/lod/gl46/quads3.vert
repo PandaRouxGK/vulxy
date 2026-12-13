@@ -93,6 +93,16 @@ void main() {
 
     viewDistance = getQuadCornerPos(quad, cornerId).w;
 
+#ifdef VOXY_WATER_FORCE_CENTER
+    //Test only: a quad farther than 256 blocks ignores its position and lands as a fixed
+    //square at the centre of the screen. If magenta appears there, these vertices run.
+    if (viewDistance > 256.0) {
+        vec2 c = vec2((cornerId == 1u || cornerId == 2u) ? 0.1 : -0.1,
+                      (cornerId >= 2u) ? 0.1 : -0.1);
+        gl_Position = vec4(c, 0.0, 1.0);
+    }
+#endif
+
 
     #ifndef USE_NV_BARRY
     uv = getCornerUV(quad, cornerId);
