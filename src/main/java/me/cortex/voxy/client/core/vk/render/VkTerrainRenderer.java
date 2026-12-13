@@ -284,6 +284,10 @@ public class VkTerrainRenderer {
                 .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
                 .defIf("VOXY_DEBUG_FLUID_MARKER", FLUID_MARKER)
                 .def("TRANSLUCENT");
+        if (Boolean.getBoolean("voxy.debugWaterFace")) {
+            //Paints the water surface green and every other water face red.
+            translucentDefs.def("VOXY_DEBUG_WATER_FACE");
+        }
         //The water shader reads these two, and the log says which values it got: a
         //switch that is set but never read is worse than no switch.
         translucentDefs.def("WATER_BORDER_BAND", WATER_BORDER_BAND + ".0f");

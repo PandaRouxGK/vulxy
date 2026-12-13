@@ -303,6 +303,15 @@ void main() {
     outColour = vec4(float(hash&15u)/15, float((hash>>4)&15u)/15, float((hash>>8)&15u)/15, 0);
     #endif
 
+    #if defined(TRANSLUCENT) && defined(VOXY_DEBUG_WATER_FACE)
+    //-Dvoxy.debugWaterFace=true: the water surface (face 1) in green, every other
+    //water face in red. A card standing in the sky is a side face if it is red.
+    if (isFluidQuad) {
+        outColour = (((interData.x>>4)&7u) == 1u) ? vec4(0.0, 1.0, 0.0, 1.0)
+                                                  : vec4(1.0, 0.0, 0.0, 1.0);
+    }
+    #endif
+
     #if defined(TRANSLUCENT) && defined(VOXY_DEBUG_TRANSLUCENT_TINT)
     //-Dvoxy.debugTranslucentTint=r,g,b: a flat colour replaces the baked texture
     // on this pass only. Magenta where the water was proves that the pass draws
