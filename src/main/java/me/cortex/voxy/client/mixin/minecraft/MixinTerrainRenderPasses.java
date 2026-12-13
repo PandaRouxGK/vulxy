@@ -24,6 +24,10 @@ public class MixinTerrainRenderPasses {
     private void voxy$afterTerrainPass(GpuBufferSlice fog, FeatureRenderDispatcher.PreparedFrame features,
                                       boolean useOit, ChunkSectionsToRender sections, boolean seeThrough,
                                       boolean alwaysOnTop, CallbackInfo ci) {
+        //The frame is normally recorded earlier, right after the CUTOUT layer closes, so the
+        //LOD sits under the water and the ice. These two calls only cover a path where no
+        //cutout layer ran this frame (no terrain pass at all): then the matrices are still
+        //held and the frame has to be recorded here, or not at all.
         VoxyTerrainRendering.renderOpaque();
         VoxyTerrainRendering.renderTranslucent();
     }

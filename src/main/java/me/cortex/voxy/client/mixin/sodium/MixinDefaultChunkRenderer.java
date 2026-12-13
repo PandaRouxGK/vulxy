@@ -53,6 +53,28 @@ public abstract class MixinDefaultChunkRenderer extends ShaderChunkRenderer {
         this.doRender(matrices, renderPass, camera, parameters);
     }
 
+    /**
+     * Records Voxy's frame right after the CUTOUT layer closes its render pass and before
+     * Minecraft draws the translucent layer.
+     *
+     * <p>Minecraft draws water and ice in that translucent layer, and they write depth. Voxy
+     * copies Minecraft's depth to decide which pixels the vanilla world covers, so when the
+     * copy was taken after the whole terrain pass, every water and ice pixel said "vanilla
+     * here" and the LOD behind them was dropped: the LOD could be seen through glass, which
+     * is drawn later without writing depth there, but not through water or ice. Each terrain
+     * layer opens and closes its own pass, so the depth after the CUTOUT layer holds only the
+     * opaque and cutout world. Recording the frame here puts the LOD under the water instead
+     * of behind it.
+     */
+    @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/ShaderChunkRenderer;end()V", shift = At.Shift.AFTER))
+    private void voxy$renderBeforeTranslucent(ChunkRenderMatrices matrices, ChunkRenderListIterable renderLists, TerrainRenderPass renderPass, CameraTransform camera, FogParameters parameters, boolean indexedRenderingEnabled, RenderPass pass, GpuBufferSlice uniformData, GpuBuffer sectionTimeInfo, OitStage stage, boolean translucentSorting, CallbackInfo ci) {
+        if (renderPass != DefaultTerrainRenderPasses.CUTOUT) return;
+        VoxyTerrainRendering.renderOpaque();
+        //Drop the captured matrices: the pass this mixin used to wait for must not record
+        //the frame a second time.
+        VoxyTerrainRendering.renderTranslucent();
+    }
+
     @Inject(method = "prepare", at = @At(value = "TAIL"))
     private void voxy$forceOpaque(ChunkRenderListIterable renderLists, CameraTransform cameraTransform, boolean indexedRenderingEnabled, CallbackInfo ci) {
         var renderer = IVoxyRenderSystemHolder.getNullable();
