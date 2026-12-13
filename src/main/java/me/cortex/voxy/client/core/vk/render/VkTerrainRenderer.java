@@ -172,9 +172,10 @@ public class VkTerrainRenderer {
                         .def("TRANSLUCENT_WRITE_BASE", 1024)
                         .def("TEMPORAL_OFFSET", TEMPORAL_OFFSET)
                         .def("TRANSLUCENT_DISTANCE_BUFFER_BINDING", 7)
-                        //The water sheet is drawn as plain opaque commands, not through the
-                        //distance bucket list. -Dvoxy.noWaterInOpaque=true goes back.
-                        .defIf("VOXY_WATER_IN_OPAQUE", !Boolean.getBoolean("voxy.noWaterInOpaque"))
+                        //The water sheet goes back to the sorted translucent pass: the plain
+                        //opaque command raised the seam step from 2.3 to 4.2 px.
+                        //-Dvoxy.waterInOpaque=true brings the plain command back.
+                        .defIf("VOXY_WATER_IN_OPAQUE", Boolean.getBoolean("voxy.waterInOpaque"))
                         .build()),
                 0, List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1), VkShaderPipeline.ssbo(2),
                         VkShaderPipeline.ssbo(3), VkShaderPipeline.ssbo(4), VkShaderPipeline.ssbo(5),

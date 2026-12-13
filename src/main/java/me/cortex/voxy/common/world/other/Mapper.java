@@ -275,6 +275,10 @@ public class Mapper {
         return this.blockId2stateEntry.get(blockId).opacity;
     }
 
+    public boolean isFluidBlock(long mappingId) {
+        return this.blockId2stateEntry.get(getBlockId(mappingId)).fluid;
+    }
+
     public int getIdForBiome(Holder<Biome> biome) {
         String biomeId = biome.unwrapKey().get().identifier().toString();
         var entry = this.biome2biomeEntry.get(biomeId);
@@ -368,9 +372,13 @@ public class Mapper {
         public final int id;
         public final BlockState state;
         public final int opacity;
+        //Kept so the mipper can tell water from ground without asking the block state
+        //for a fluid state on every cell it reduces.
+        public final boolean fluid;
         public StateEntry(int id, BlockState state) {
             this.id = id;
             this.state = state;
+            this.fluid = !state.getFluidState().isEmpty();
             //Override opacity of leaves to be solid
             if (state.getBlock() instanceof LeavesBlock) {
                 this.opacity = 15;

@@ -14,6 +14,20 @@ public class Mipper {
 
 
     //TODO: instead of opacity only, add a level to see if the visual bounding box allows for seeing through top down etc
+    //Sky light of the brightest of the eight cells, and the same for block light.
+    private static int brightestLight(long I000, long I100, long I001, long I101,
+                                      long I010, long I110, long I011, long I111) {
+        int skyLight = Math.max(Math.max(Math.max(Mapper.getLightId(I000)&0xF, Mapper.getLightId(I100)&0xF),
+                                         Math.max(Mapper.getLightId(I001)&0xF, Mapper.getLightId(I101)&0xF)),
+                                Math.max(Math.max(Mapper.getLightId(I010)&0xF, Mapper.getLightId(I110)&0xF),
+                                         Math.max(Mapper.getLightId(I011)&0xF, Mapper.getLightId(I111)&0xF)));
+        int blockLight = Math.max(Math.max(Math.max(Mapper.getLightId(I000)&0xF0, Mapper.getLightId(I100)&0xF0),
+                                           Math.max(Mapper.getLightId(I001)&0xF0, Mapper.getLightId(I101)&0xF0)),
+                                  Math.max(Math.max(Mapper.getLightId(I010)&0xF0, Mapper.getLightId(I110)&0xF0),
+                                           Math.max(Mapper.getLightId(I011)&0xF0, Mapper.getLightId(I111)&0xF0)));
+        return blockLight|skyLight;
+    }
+
     public static long mip(long I000, long I100, long I001, long I101,
                            long I010, long I110, long I011, long I111,
                           Mapper mapper) {
@@ -22,6 +36,31 @@ public class Mipper {
         // UPDATE, dumbass, the highest value _is_ the max/min
 
 
+
+        //Water first. The sea surface is one block thick, and the rule below keeps the most
+        //opaque block of the eight, so a cell of water over sand came out as sand and the
+        //column lost its water. Whole stretches of the LOD sea then had no surface at all,
+        //which is what the stripes were. A cell whose top row holds water is water, whatever
+        //the ground under it, and whatever the detail size of the cell.
+        int fluidIdx = -1;
+        if (mapper.isFluidBlock(I111)) {
+            fluidIdx = 7;
+        } else if (mapper.isFluidBlock(I011)) {
+            fluidIdx = 3;
+        } else if (mapper.isFluidBlock(I110)) {
+            fluidIdx = 6;
+        } else if (mapper.isFluidBlock(I010)) {
+            fluidIdx = 2;
+        }
+        if (fluidIdx >= 0) {
+            long block = switch (fluidIdx) {
+                case 2 -> I010;
+                case 3 -> I011;
+                case 6 -> I110;
+                default -> I111;
+            };
+            return withLight(block, brightestLight(I000, I100, I001, I101, I010, I110, I011, I111));
+        }
 
         int max = -1;
 
@@ -74,15 +113,7 @@ public class Mipper {
             //bed is exactly that case, a cell of sand under a cell of water, so the bed of
             //every LOD ocean came out black. Take the light of the brightest of the eight
             //cells instead, which is the light of the air or the water above the ground.
-            int skyLight = Math.max(Math.max(Math.max(Mapper.getLightId(I000)&0xF, Mapper.getLightId(I100)&0xF),
-                                             Math.max(Mapper.getLightId(I001)&0xF, Mapper.getLightId(I101)&0xF)),
-                                    Math.max(Math.max(Mapper.getLightId(I010)&0xF, Mapper.getLightId(I110)&0xF),
-                                             Math.max(Mapper.getLightId(I011)&0xF, Mapper.getLightId(I111)&0xF)));
-            int blockLight = Math.max(Math.max(Math.max(Mapper.getLightId(I000)&0xF0, Mapper.getLightId(I100)&0xF0),
-                                               Math.max(Mapper.getLightId(I001)&0xF0, Mapper.getLightId(I101)&0xF0)),
-                                      Math.max(Math.max(Mapper.getLightId(I010)&0xF0, Mapper.getLightId(I110)&0xF0),
-                                               Math.max(Mapper.getLightId(I011)&0xF0, Mapper.getLightId(I111)&0xF0)));
-            return withLight(block, blockLight|skyLight);
+            return withLight(block, brightestLight(I000, I100, I001, I101, I010, I110, I011, I111));
         } else {
             int blockLight = (Mapper.getLightId(I000) & 0xF0) + (Mapper.getLightId(I001) & 0xF0) + (Mapper.getLightId(I010) & 0xF0) + (Mapper.getLightId(I011) & 0xF0) +
                     (Mapper.getLightId(I100) & 0xF0) + (Mapper.getLightId(I101) & 0xF0) + (Mapper.getLightId(I110) & 0xF0) + (Mapper.getLightId(I111) & 0xF0);
