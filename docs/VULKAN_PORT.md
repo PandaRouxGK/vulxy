@@ -453,6 +453,95 @@ What is left to know:
 Reference point for any later change: **2 dark pixels at the eye-level pose and 0 from
 above**, counted by `tools/voxywater.py`, same two cameras, same regions.
 
+## Water: one tile per block, and it moves
+
+Reported in game on 2026-12-13, with a capture at 53.894 / 99.59598 / 708.445, yaw 180,
+pitch -10, render distance 5: the LOD water looked like **one water tile stretched over
+the whole merged quad**, and it was **dead**, while the water next to it moved.
+
+### The tile is now the size of one block
+
+`lod/quad_util.glsl` gave a fluid quad `textureQuadSize = 1`, so its UV covered one tile
+over the whole span, and the flags word only allowed tile 0, so the fragment shader threw
+away every tile after the first. A merged water quad is `quadSize` LOD cells wide, each
+cell `2^lodLevel` blocks, so the fix is one tile per **block**:
+
+* `textureQuadSize = quadSize`, as for any other merged quad (the flags keep the cell
+  span, which the fade below and the bounds check read).
+* fluid UV: `uvCorner = -FLUID_EDGE_EPSILON*lodScale`, span
+  `(quadSize + 2*FLUID_EDGE_EPSILON)*lodScale`. The tile is then exactly one block wide at
+  every LOD level, and it starts where the grown geometry starts, so the tile grid stays
+aligned to the world instead of to the quad.
+* `lod/gl46/quads.frag` wraps a fluid UV with `fract()` (`modf()` keeps the sign of its
+  input, and the grown edge starts negative) and skips the model-tile bounds check, which
+  belongs to the 16x16 tile of the model and not to a repeating water surface. Bit 11 of
+  `interData.w` says the quad is a fluid; the low byte stays 0 so the alpha addin of the
+  opaque path is untouched, and bits 12 and 16..23 stay as they are for Cubism's patch.
+
+Measured with `tools/voxywater.py` on `water-test` (port 25609, a copy of `voxy-test`),
+fixed cameras, render distance 5, clouds off, 854x480:
+
+| measure | before (`840da57f`) | after |
+| --- | --- | --- |
+| eye-level pose, water band 600..840 x 355..400: pixels in one colour over 64 px | 5 815 | 5 088 (-12.5%) |
+| eye-level pose, LOD sheet 700..840 x 355..400: same count | 4 019 | 3 292 (-18.1%) |
+| eye-level pose, LOD sheet: colours in the frame | 180 | 125 |
+| view from above, water 500..660 x 245..305: same count | 0 | 0 |
+
+The last row is honest about the limit of the metric: from 250 blocks up the LOD water
+already had cells smaller than 64 px per colour, so the count cannot separate the two
+builds there. What separates them is the picture: in `captures/voxy/` the pose sheet goes
+from one flat colour to the water pattern, and the water under the camera from one
+stretched tile per LOD cell to the tile repeated per block. Most of the eye-level water
+band is still one colour in both builds because it is seen at a grazing angle, where
+vanilla water also converges to its average colour.
+
+### The water moves
+
+The baked model texture is a copy of the block atlas, and Minecraft keeps only the
+**current** frame of an animated sprite in that atlas, so the copy froze on one frame.
+`FluidAnimation` reads the sprite sheet and its `.mcmeta` itself (32 frames of 2 ticks
+for `water_still`), and `ModelFactory` keeps every fluid model with an animated sprite.
+When the frame of the client tick changes, the bake thread writes that frame into the CPU
+copy of the atlas and bakes the fluid models again, then uploads only their texture: the
+frame does not change the depth data, so no mesh is touched. The tick comes from
+`level.getGameTime()` through `ModelBakerySubsystem.tick`, so the speed is the client
+tick, one frame step per `frametime`, as vanilla does it.
+
+Two captures of the same camera 3 s apart, water band 700..840 x 355..375 (pure LOD
+water), mean absolute channel difference and changed pixels:
+
+| build | mean diff | changed pixels |
+| --- | --- | --- |
+| before (`840da57f`, static texture) | 0.0 | 9 of 2 800 |
+| after | 0.1 | 638 of 2 800 |
+
+A tighter band (720..830 x 360..380) gives 0 changed pixels before and 223 of 2 200
+after. The numbers are small because that water is 80+ blocks away and mipped to a nearly
+uniform colour; the point of the row is 0 against non-zero, not the size.
+
+### The transition: same pass, but no cross-fade
+
+What the report asked for first is already true and was measured earlier in this file:
+the LOD water is a TRANSLUCENT model, `getQuadTyping` puts it in the translucent bucket,
+and the translucent pass is the only blended pass, sorted back to front
+(`MDICSectionRenderer.renderTranslucent`).
+
+The cross-fade over the overlap band is **not** shipped, and this is why. The alpha ramp
+was written and measured: a quad stays opaque over its own cells and fades to nothing over
+the `FLUID_EDGE_EPSILON` cells it was grown over. It produces a soft edge, but it also
+re-opens the holes that the growth was added to close: at a LOD level boundary the crack
+is **outside** both quads' cells, so any fade there makes it visible again. Measured with
+the ramp in place, the view from above gained 118 dark pixels (0 before) and the captures
+show thin black lines along the level boundaries. The ramp was removed again.
+
+A fade that does not touch the growth band has to key on the distance to the vanilla
+render distance, and that value is not in the shader: the scene block is
+`mat4 MVP, ivec3 baseSectionPos, uint frameId, vec3 cameraSubPos` (96 bytes), and Cubism's
+patch appends its own fields at byte 96 (`VoxySectionRendererMixin` uploads the face
+region there). Adding a field moves that block, so it needs a coordinated change in
+Cubism or a second binding. That is the open item.
+
 ## Planet-face masking on the Vulkan core
 
 Cubism draws the cube planet once per face and masks the faces the camera cannot see.

@@ -11,9 +11,14 @@ Usage:
   tools/voxywater.py --label base                 # one run, stops the client
   tools/voxywater.py --label marker --flag -Dvoxy.debugWaterOnly=true
   tools/voxywater.py --label base --keep          # leave the client running
+  tools/voxywater.py --label after --instance water-test --render-distance 5 --out captures/voxy
 
-It writes captures/<label>_pose.png, captures/<label>_down30.png and
-captures/<label>.json, and prints the same numbers on stdout.
+Two modes measure existing captures, no client needed:
+  tools/voxywater.py --flat captures/voxy/after_pose.png --region 600,850,320,400
+  tools/voxywater.py --diff captures/voxy/before_pose.png captures/voxy/after_pose.png --region 600,850,320,400
+
+The first mode writes <out>/<label>_pose.png, <out>/<label>_down30.png and
+<out>/<label>.json, and prints the same numbers on stdout.
 """
 
 import argparse
@@ -30,7 +35,6 @@ INSTANCE = "voxy-test"
 CFG = os.path.join(ROOT, INSTANCE, "config", "mcpfabric.config.json")
 LOG = os.path.join(ROOT, INSTANCE, "logs", "latest.log")
 CAPTURES = os.path.join(ROOT, "captures")
-CLIENT_PATTERN = "KnotClient.*gameDir " + ROOT + "/voxy-tes[t]"
 
 #Fixed camera. These are the only two views the script measures.
 POSE = ("53.894 99.59598 708.445 180 -10", "pose")
@@ -61,7 +65,7 @@ def rpc(method, params=None):
 
 
 def stop_client():
-    sh(["pkill", "-9", "-f", CLIENT_PATTERN])
+    sh(["pkill", "-9", "-f", "KnotClient.*gameDir " + ROOT + "/" + INSTANCE + "[^/]"])
 
 
 def set_option(key, value):
@@ -178,29 +182,107 @@ def count(path, region):
             total[1] += g
             total[2] += b
             n += 1
+    flat = flat_runs(path, region)
     return {
         "dark": dark,
         "marked": marked,
         "mean": [round(v / n, 1) for v in total],
+        "flat_runs": flat["runs"],
+        "flat_pixels": flat["pixels"],
         "size": list(im.size),
     }
 
 
+def flat_runs(path, region, min_width=64):
+    """Pixels that belong to one colour over more than min_width pixels in a row.
+
+    A stretched water tile is one colour over a wide band, so a large count means
+    the tile was blown up over the quad instead of repeating.
+    """
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    px = im.load()
+    x0, x1, y0, y1 = region
+    runs = pixels = 0
+    for y in range(y0, y1):
+        start = x0
+        prev = px[x0, y]
+        for x in range(x0 + 1, x1 + 1):
+            cur = px[x, y] if x < x1 else None
+            if cur != prev:
+                if x - start > min_width:
+                    runs += 1
+                    pixels += x - start
+                start = x
+                prev = cur
+    return {"runs": runs, "pixels": pixels, "min_width": min_width}
+
+
+def image_diff(a, b, region):
+    """Mean absolute difference per channel over a region of two captures."""
+    from PIL import Image
+    ia = Image.open(a).convert("RGB")
+    ib = Image.open(b).convert("RGB")
+    if ia.size != ib.size:
+        sys.exit("captures differ in size: %s %s" % (ia.size, ib.size))
+    x0, x1, y0, y1 = region
+    pa, pb = ia.load(), ib.load()
+    total = 0
+    changed = 0
+    n = 0
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            diff = sum(abs(pa[x, y][i] - pb[x, y][i]) for i in range(3))
+            total += diff
+            if diff:
+                changed += 1
+            n += 1
+    return {"mean_channel_diff": round(total / (3 * n), 2),
+            "changed_pixels": changed,
+            "pixels": n,
+            "region": list(region)}
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--label", required=True)
+    ap.add_argument("--label")
     ap.add_argument("--flag", action="append", default=[], help="JVM flag, repeatable")
     ap.add_argument("--stable", type=float, default=15.0, help="seconds the counters must not move")
     ap.add_argument("--min-wait", type=float, default=25.0, help="seconds to wait after the teleport")
     ap.add_argument("--keep", action="store_true", help="leave the client running")
+    ap.add_argument("--instance", default="voxy-test", help="game dir under the root")
+    ap.add_argument("--out", default="captures", help="folder for the captures, under the root")
+    ap.add_argument("--render-distance", default="16")
+    ap.add_argument("--anim", type=float, default=0.0, help="seconds between two captures for the animation check")
+    ap.add_argument("--region", help="x0,x1,y0,y1 for --flat and --diff")
+    ap.add_argument("--flat", help="count flat colour runs in this capture")
+    ap.add_argument("--diff", nargs=2, help="mean channel difference between two captures")
     args = ap.parse_args()
+
+    global INSTANCE, CFG, LOG, CAPTURES
+    INSTANCE = args.instance
+    CFG = os.path.join(ROOT, INSTANCE, "config", "mcpfabric.config.json")
+    LOG = os.path.join(ROOT, INSTANCE, "logs", "latest.log")
+    CAPTURES = os.path.join(ROOT, args.out)
+
+    if args.flat or args.diff:
+        if not args.region:
+            sys.exit("--region x0,x1,y0,y1 is needed with --flat and --diff")
+        region = tuple(int(v) for v in args.region.split(","))
+        if args.flat:
+            print(json.dumps(flat_runs(args.flat, region), indent=2))
+        if args.diff:
+            print(json.dumps(image_diff(args.diff[0], args.diff[1], region), indent=2))
+        return
+    if not args.label:
+        sys.exit("--label is needed to run the client")
 
     os.makedirs(CAPTURES, exist_ok=True)
     #Clouds drift on their own clock and they cross the water in the view from
     #above, so they are the first thing to freeze.
     set_option("renderClouds", '"false"')
     set_option("maxFps", "60")
-    set_option("renderDistance", "16")
+    set_option("renderDistance", args.render_distance)
 
     launch(args.flag)
     command("gamemode spectator Dev")
@@ -223,6 +305,17 @@ def main():
                   "meshed_sections": counters[1] if counters else None,
                   "settle_seconds": waited})
         result["views"][name] = m
+
+    #Animation: the same camera, two captures a few seconds apart. A static baked
+    #texture gives 0 changed pixels in the water; an animated one does not.
+    if args.anim:
+        command("tp Dev " + POSE[0])
+        time.sleep(3)
+        t0 = shot(args.label + "_anim0")
+        time.sleep(args.anim)
+        t1 = shot(args.label + "_anim1")
+        result["animation"] = image_diff(t0, t1, REGIONS["pose"])
+        result["animation"]["gap_seconds"] = args.anim
 
     with open(os.path.join(CAPTURES, args.label + ".json"), "w") as fp:
         json.dump(result, fp, indent=2)
