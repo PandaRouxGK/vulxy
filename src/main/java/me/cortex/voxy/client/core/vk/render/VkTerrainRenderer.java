@@ -196,6 +196,26 @@ public class VkTerrainRenderer {
                         VkShaderSource.defs().def("IO_BUFFER", 0).build()),
                 0, List.of(VkShaderPipeline.ssbo(0)));
 
+        //Flat ocean pass: flat quads at sea level, depth tested against the scene, no write,
+        //no stencil, no blending.
+        var flatDesc = new VkShaderPipeline.GfxDesc();
+        flatDesc.name = "flatwater";
+        flatDesc.vertGlsl = VkShaderSource.load("voxy:flatwater/flatwater.vert",
+                VkShaderSource.defs().props(this.properties).build());
+        flatDesc.fragGlsl = VkShaderSource.load("voxy:flatwater/flatwater.frag",
+                VkShaderSource.defs()
+                        .defIf("VOXY_FLATWATER_TINT", Boolean.getBoolean("voxy.debugWaterTint"))
+                        .build());
+        flatDesc.colorFormat = VK_FORMAT_R8G8B8A8_UNORM;
+        flatDesc.depthFormat = VK_FORMAT_D32_SFLOAT_S8_UINT;
+        flatDesc.stencilFormat = VK_FORMAT_D32_SFLOAT_S8_UINT;
+        flatDesc.depthTest = true;
+        flatDesc.depthWrite = false;
+        flatDesc.depthCompare = org.lwjgl.vulkan.VK10.VK_COMPARE_OP_LESS_OR_EQUAL;
+        flatDesc.blend = false;
+        this.flatWaterPipeline = new VkShaderPipeline(this.ctx, flatDesc);
+        this.flatWaterBuffer = new VkBuffer(this.ctx, 24L * 200_000);
+
         this.translucentGen = new VkShaderPipeline(ctx, "buildtranslucents.comp",
                 VkShaderSource.load("voxy:lod/gl46/buildtranslucents.comp", VkShaderSource.defs()
                         .def("TRANSLUCENT_WRITE_BASE", 1024)
@@ -637,6 +657,11 @@ public class VkTerrainRenderer {
      * for a frame or two, never reads stale geometry.
      */
     private static final boolean DEBUG_DIRECT_DRAW = Boolean.getBoolean("voxy.directDrawTest");
+    //Flat ocean pass: one quad per section at sea level, drawn after the terrain passes.
+    private static final boolean FLAT_WATER_PASS =
+            Boolean.parseBoolean(System.getProperty("voxy.flatWaterPass", "true"));
+    private VkShaderPipeline flatWaterPipeline;
+    private VkBuffer flatWaterBuffer;
 
     private int fixedCountBudget(int lastKnownCount, int headroom, int cap) {
         if (this.ctx.vk().hasDrawIndirectCount) return cap;
@@ -696,6 +721,7 @@ public class VkTerrainRenderer {
         //pipeline apart from empty geometry.
         var passPipeline = Boolean.getBoolean("voxy.directDrawOpaque") ? this.terrainOpaque : this.terrainTranslucent;
         this.renderTerrain(viewport, viewport.colour, passPipeline, TRANSLUCENT_OFFSET * 5L * 4, 4 * 4, maxDraw, false);
+        this.renderFlatWater(viewport);
         if (countWater) {
             //The copy is queued right after the draw and before next frame's zeroing, so
             //the value read is this frame's count even if the callback lands later.
@@ -706,6 +732,37 @@ public class VkTerrainRenderer {
                         (ptr, size) -> VoxyDebugFluidStats.waterQuadsDrawn(MemoryUtil.memGetInt(ptr)));
             }
         }
+    }
+
+    /** Draws the recorded flat ocean quads, one instance of six vertices per quad. */
+    private void renderFlatWater(VkViewport viewport) {
+        if (!FLAT_WATER_PASS || this.flatWaterPipeline == null || this.flatWaterBuffer == null) return;
+        int bytes = me.cortex.voxy.client.core.rendering.building.FlatWaterQuads.byteSize();
+        int quads = bytes / 24;
+        if (quads == 0) return;
+        if (bytes > this.flatWaterBuffer.sizeBytes()) return;//hard ceiling, never overrun
+
+        long ptr = this.uploadStream.upload(this.flatWaterBuffer, 0, bytes);
+        var src = me.cortex.voxy.client.core.rendering.building.FlatWaterQuads.data();
+        for (int i = 0; i < bytes; i++) {
+            MemoryUtil.memPutByte(ptr + i, src.get(i));
+        }
+        this.uploadStream.commit();
+
+        var cmd = this.ctx.cmd();
+        this.ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
+                VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
+        this.beginRendering(cmd, viewport, viewport.colour);
+        this.flatWaterPipeline.bind(cmd);
+        VkCmd.setViewportScissor(cmd, viewport.width, viewport.height);
+        try (var b = this.flatWaterPipeline.binder()) {
+            b.ubo(0, this.uniform)
+                    .ssbo(1, this.flatWaterBuffer)
+                    .push(cmd);
+        }
+        org.lwjgl.vulkan.VK10.vkCmdDraw(cmd, 6, quads, 0, 0);
+        this.ctx.passes().end(cmd);
     }
 
     private void renderTerrain(VkViewport viewport, me.cortex.voxy.client.core.vk.VkImage2D color, VkShaderPipeline pipeline,

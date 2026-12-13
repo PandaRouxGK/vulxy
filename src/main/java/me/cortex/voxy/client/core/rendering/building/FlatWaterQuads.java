@@ -30,6 +30,18 @@ public final class FlatWaterQuads {
 
     private FlatWaterQuads() {}
 
+    /** The recorded entries, ready to copy: position at 0, {@link #byteSize()} bytes valid. */
+    public static synchronized ByteBuffer data() {
+        ByteBuffer copy = buffer.duplicate().order(ByteOrder.nativeOrder());
+        copy.position(0);
+        copy.limit(entries * ENTRY_BYTES);
+        return copy.slice().order(ByteOrder.nativeOrder());
+    }
+
+    public static synchronized int byteSize() {
+        return entries * ENTRY_BYTES;
+    }
+
     public static boolean enabled() {
         return ENABLED;
     }
