@@ -67,6 +67,9 @@ public class RenderDataFactory {
     private int maxZ;
 
     private int quadCount = 0;
+    //The raw cells of the section being meshed, set by prepareSectionData.
+    private long[] rawSectionData;
+
     //LOD level of the section being meshed, and how many fluid quads it emitted
     //(both only feed the -Dvoxy.debugFluidStats counter).
     private int currentLvl;
@@ -225,6 +228,17 @@ public class RenderDataFactory {
         return 0b111L&(0b000_000_010_100L>>(ModelQueries._isTranslucent(metadata)*6+ModelQueries._isDoubleSided(metadata)*3));
     }
 
+    //The packed quad data carries the biome in bits 46..54, and packing clears those bits
+    //when the block is not biome coloured. A plant that holds a fluid is exactly that
+    //case, and the fluid mesher then swaps the plant's model for the water model while
+    //the biome stays cleared: kelp and other untinted plants reset their water to biome
+    //id 0, so those cells drew with another biome's water colour. Take the biome back
+    //from the raw cell (sectionData index 2*i is the cell with raw index i).
+    private long restoreFluidBiome(long quad, int rawIndex) {
+        long biome = Mapper.getBiomeId(this.rawSectionData[rawIndex]);
+        return (quad & ~(0x1FFL<<46)) | (biome<<46);
+    }
+
     private static long packPartialQuadData(int modelId, long state, long metadata) {
         //This uses hardcoded data to shuffle things
         long lightAndBiome =  (state&((0x1FFL<<47)|(0xFFL<<56)))>>>1;
@@ -238,6 +252,8 @@ public class RenderDataFactory {
     }
 
     private int prepareSectionData(final long[] rawSectionData) {
+        //Kept so a fluid quad can take its biome back from the real cell, see restoreFluidBiome.
+        this.rawSectionData = rawSectionData;
         final var sectionData = this.sectionData;
         if (sectionData.length!=32*32*32*2) throw new IllegalStateException();
         if (rawSectionData.length!=32*32*32) throw new IllegalStateException();
@@ -622,6 +638,7 @@ public class RenderDataFactory {
 
                             //Update quad typing info
                             A &= ~0b110L; A |= getQuadTyping(Am);
+                            A = this.restoreFluidBiome(A, ai>>1);
                         }
 
                         long lighter = this.sectionData[bi];
@@ -689,6 +706,7 @@ public class RenderDataFactory {
 
                             //We need to update the typing info for A
                             A &= ~0b110L; A |= getQuadTyping(Am);
+                            A = this.restoreFluidBiome(A, idx);
                         }
 
                         //Check and test if can cull W.R.T neighbor

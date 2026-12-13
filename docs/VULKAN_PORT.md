@@ -775,6 +775,32 @@ quads in the translucent pass) removes the grid and the stripes, and it never op
 hole: the far-water hole count stays at 2 pixels at eye level and 0 from above, the
 seam step stays at 4,6 and the LOD water still draws 0 pixels over vanilla terrain.
 
+### Water alpha has a floor, and the biome tint table no longer shifts
+
+Drawing the water at alpha 1 removed the dark band, but it also removed the depth and
+the relief under the surface: at LOD range the sprite alpha is low enough that the dark
+sea bed shows through and the sheet turns into a dark band with a grid of one-block
+tiles over it. Both are true at once, so the alpha has a floor instead
+(`WATER_MIN_ALPHA_VALUE`, 0.90 in `lod/gl46/quads.frag`): the water is drawn translucent,
+and never so translucent that the bed shows as a band. Measured against the opaque build
+of `57ee53a8`: far-water holes 2 and 0, seam step 4,3 against 4,6, LOD sheet against near
+water 19,5 against 20,2. A floor of 0.82 was captured first (`captures/voxy/alpha82_*`)
+and rejected on sight: the stripes come back in the far water.
+
+The biome tint table had two real faults, both in Java:
+
+* `ModelFactory` skipped the write of a null biome slot **and** the pointer advance with
+  it, so every biome after the first empty slot landed one slot early. Water then took a
+  neighbouring biome's colour, which is exactly a hard band where two biomes meet.
+* kelp and other plants that hold water are not biome coloured, so packing cleared their
+  biome bits; the fluid mesher swaps in the water model and kept biome 0. Their cells
+  drew with the colour of biome 0. `RenderDataFactory.restoreFluidBiome` takes the biome
+  back from the raw cell.
+
+The tint mixture itself is still one colour per quad: vanilla blends the water tint over a
+few blocks, and a LOD cell is 2^level blocks wide, so a border is still a stepped line at
+quad scale. Blending it needs a per-vertex tint, which is not written yet.
+
 ### Render distance 5 cannot be set in this client
 
 Every retest asks for a measurement at 5 chunks. `water-test/options.txt` is written with

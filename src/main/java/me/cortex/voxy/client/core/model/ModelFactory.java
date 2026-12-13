@@ -117,6 +117,9 @@ public class ModelFactory {
 
     private final List<Biome> biomes = new ArrayList<>();
     private final List<Pair<Integer, BlockState>> modelsRequiringBiomeColours = new ArrayList<>();
+    //-Dvoxy.debugBiomeTint=true prints the per-biome tint row of every fluid, so the
+    //biome id to colour mapping can be checked in game for a shifted row.
+    private static final boolean DEBUG_BIOME_TINT = Boolean.getBoolean("voxy.debugBiomeTint");
 
     private static final ObjectSet<BlockState> LOGGED_SELF_CULLING_WARNING = new ObjectOpenHashSet<>();
 
@@ -684,7 +687,7 @@ public class ModelFactory {
                 uploadResult.biomeUploadIndex = biomeIndex;
                 long clrUploadPtr = (uploadResult.biomeUpload = new MemoryBuffer(4L * this.biomes.size())).address;
                 for (var biome : this.biomes) {
-                    MemoryUtil.memPutInt(clrUploadPtr, captureColourConstant(tintSources, blockState, biome) | 0xFF000000); clrUploadPtr += 4;
+                    MemoryUtil.memPutInt(clrUploadPtr, this.biomeTintColour(tintSources, blockState, biome)); clrUploadPtr += 4;
                 }
             }
         }
@@ -871,15 +874,43 @@ public class ModelFactory {
             MemoryUtil.memPutLong(modelUpPtr, Integer.toUnsignedLong(entry.left())|(Integer.toUnsignedLong(biomeIndex)<<32));modelUpPtr+=8;
             long clrUploadPtr = result.biomeColourBuffer.address + biomeIndex * 4L;
             for (var biomeE : this.biomes) {
-                if (biomeE == null) {
-                    continue;//If null, ignore
+                //Every slot must be written and the pointer must always advance. The row is
+                //indexed by biome id, so skipping the write of a null slot (which is what this
+                //used to do, together with the advance) moves every later biome one slot to the
+                //left: water then takes the colour of its neighbouring biome and shows hard
+                //bands at biome borders. This held the whole table at the wrong ids.
+                MemoryUtil.memPutInt(clrUploadPtr, this.biomeTintColour(colourProvider, entry.right(), biomeE)); clrUploadPtr += 4;
+            }
+            if (DEBUG_BIOME_TINT && entry.right().getBlock() instanceof LiquidBlock) {
+                long ptr = result.biomeColourBuffer.address + biomeIndex * 4L;
+                var parts = new StringBuilder();
+                var registry = Minecraft.getInstance().level.registryAccess().lookupOrThrow(Registries.BIOME);
+                for (int b = 0; b < this.biomes.size(); b++) {
+                    var biomeE = this.biomes.get(b);
+                    int c = MemoryUtil.memGetInt(ptr + 4L * b);
+                    var key = biomeE == null ? null : registry.getKey(biomeE);
+                    parts.append(' ').append(b).append('=')
+                            .append(key == null ? "<unset>" : key.getPath())
+                            .append(":0x").append(Integer.toHexString(c));
                 }
-                MemoryUtil.memPutInt(clrUploadPtr, captureColourConstant(colourProvider, entry.right(), biomeE)|0xFF000000); clrUploadPtr += 4;
+                Logger.info("Voxy biome tint:" + entry.right() + parts);
             }
         }
 
         this.storage.stageBiomeData(result.biomeColourBuffer, result.modelBiomeIndexPairs);
         return result;
+    }
+
+    //The colour table is indexed by biome id, so one id is one slot. A biome id the
+    //client has not seen yet leaves a null in this.biomes: give it the default biome's
+    //colour, and give a tint source that answers -1 (no colour) the default too, rather
+    //than letting the slot become black or white.
+    private int biomeTintColour(List<BlockTintSource> tintSources, BlockState state, @Nullable Biome biome) {
+        int colour = captureColourConstant(tintSources, state, biome == null ? this.DEFAULT_BIOME : biome);
+        if (colour == -1) {
+            colour = captureColourConstant(tintSources, state, this.DEFAULT_BIOME);
+        }
+        return colour | 0xFF000000;
     }
 
     private static List<BlockTintSource> getTintSources(BlockState block) {

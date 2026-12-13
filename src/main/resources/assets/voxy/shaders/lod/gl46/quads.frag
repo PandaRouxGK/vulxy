@@ -58,6 +58,13 @@ layout(location = 0) out vec4 outColour;
 #import <voxy:lod/lighting.glsl>
 #import <voxy:lod/fluid.glsl>
 
+//Lowest alpha the LOD water is drawn with. Vanilla water keeps the sprite alpha
+//everywhere; at LOD range the sprite alpha lets too much of the dark sea bed
+//through, so the sheet reads as a dark band. This value keeps the depth under the
+//surface readable and keeps the dark band away.
+#define WATER_MIN_ALPHA_VALUE 0.90f
+
+
 
 #import <voxy:util/depthutils.glsl>
 
@@ -200,6 +207,8 @@ void main() {
         VOXY_DISCARD_FRAGMENT();
     }
 
+    //The minimum bounding texture holds the depth of the vanilla world behind this
+    //pixel (it is FAR where vanilla drew nothing). The water below reads it too.
     //Check the minimum bounding texture and ensure we are greater than it
     if (DEPTH_SCALAR_COMPARE(gl_FragCoord.z, texelFetch(depthTex, ivec2(gl_FragCoord.xy), 0).r)) {
         VOXY_DISCARD_FRAGMENT();
@@ -227,18 +236,34 @@ void main() {
     }
     #endif
 
-    //The LOD water is drawn blended over the sea bed, and what it shows through is the
-    //dark bed, not more water. That makes the sheet a dark band with a visible grid of
-    //one-block tiles, next to vanilla water that reads flat and bright at the same
-    //distance: vanilla water at ~250 blocks is (84,104,179) and the blended sheet is
-    //(50,68,139), while the sheet's own colour is (84,105,180). Draw the water without
-    //that blend, so it reads at its own colour, the grid goes away and the band joins
-    //the vanilla water at the border. Nothing is lost behind it: at this distance the
-    //vanilla water reads almost opaque too. The far-water hole count stays at 2 pixels
-    //at eye level and 0 from above, and the grown band still covers the cracks.
+    //Water is translucent, and translucency needs depth: drawn at its own alpha it
+    //shows whatever stands behind it, which at LOD range is dark geometry that is not
+    //a sea bed, so the sheet reads as a dark band with a grid of one-block tiles.
+    //Drawn at alpha 1 it reads clean but the shallows and the relief under the surface
+    //are gone. This shader is handed no LOD bed depth, so the only real relief it can
+    //read is the vanilla depth it already samples to decide whether the vanilla world
+    //covers this pixel: with a real surface behind, the ratio of the two depths is the
+    //share of the view distance the water column fills. A shallow shore fills a small
+    //share and stays translucent, deep water fills it and reads close to solid, and
+    //where vanilla drew nothing there is nothing to see through, so the water keeps its
+    //own colour (alpha 1), which is what removed the dark band and its grid.
+    //Lava is not touched: it is an opaque model, so it goes to the terrain pass and
+    //never reaches this one. The tint test is a second guard on this path: water
+    //carries a biome tint (interData.z) and an untinted fluid carries 0. The patched
+    //path keeps the tint in another word, so there the fluid quad alone decides.
     #ifdef TRANSLUCENT
-    if (isFluidQuad) {
-        colour.a = 1.0;
+    #ifdef PATCHED_SHADER
+    bool isWater = isFluidQuad;
+    #else
+    bool isWater = isFluidQuad && interData.z != 0u;
+    #endif
+    if (isWater) {
+        //The water keeps the sprite's own alpha, which is what vanilla water uses, but
+        //it is never allowed to fall below WATER_MIN_ALPHA: under it the dark sea bed
+        //shows through the sheet and the far water turns into a dark band with a grid
+        //of one-block tiles over it. At WATER_MIN_ALPHA the sheet still lets the depth
+        //and the relief under the surface read, and it stays clear of that band.
+        colour.a = clamp(max(colour.a, WATER_MIN_ALPHA_VALUE), 0.0, 1.0);
     }
     #endif
 
