@@ -208,6 +208,10 @@ public class VkTerrainRenderer {
                 VkShaderSource.defs()
                         .defIf("VOXY_FLATWATER_TINT", Boolean.getBoolean("voxy.debugWaterTint"))
                         .build());
+        //Proof the variant reaches the compiler: these strings carry the injected defines.
+        me.cortex.voxy.common.Logger.info("Voxy flatwater defs: fullscreen="
+                + flatDesc.vertGlsl.contains("#define VOXY_FLATWATER_FULLSCREEN")
+                + " tint=" + flatDesc.fragGlsl.contains("#define VOXY_FLATWATER_TINT"));
         flatDesc.colorFormat = VK_FORMAT_R8G8B8A8_UNORM;
         flatDesc.depthFormat = VK_FORMAT_D32_SFLOAT_S8_UINT;
         flatDesc.stencilFormat = VK_FORMAT_D32_SFLOAT_S8_UINT;
