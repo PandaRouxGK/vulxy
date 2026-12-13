@@ -159,11 +159,11 @@ public final class VoxyDebugFluidStats {
 
         StringBuilder hb = new StringBuilder("Voxy histo:");
         String[] names = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
-        for (int s = 0; s < 8; s++) {
-            hb.append(' ').append(names[s]).append('[');
+        for (int sector = 0; sector < 8; sector++) {
+            hb.append(' ').append(names[sector]).append('[');
             for (int b = 0; b < 4; b++) {
                 if (b > 0) hb.append(' ');
-                hb.append(HISTO_SECTIONS[s][b].get()).append('/').append(HISTO_WATER[s][b].get());
+                hb.append(HISTO_SECTIONS[sector][b].get()).append('/').append(HISTO_WATER[sector][b].get());
             }
             hb.append(']');
         }
