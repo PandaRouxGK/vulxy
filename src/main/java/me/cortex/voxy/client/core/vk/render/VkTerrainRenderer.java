@@ -686,6 +686,9 @@ public class VkTerrainRenderer {
         int cap = Math.min((int) (this.geometry.getSectionCount() * 4.4 + 128), VkViewport.OPAQUE_DRAW_COUNT);
         int maxDraw = this.fixedCountBudget(this.fbOpaqueDraws, 1024, cap);
         this.renderTerrain(viewport, viewport.colour, this.terrainOpaque, 0, 4 * 3, maxDraw, clearTargets);
+        //Its own pipeline, right after the terrain pass: the translucent pass that used to host
+        //this call paints no fragment at all (its blend state), so the flat water died with it.
+        this.renderFlatWater(viewport);
     }
 
     public void renderTemporal(VkViewport viewport) {
@@ -725,7 +728,6 @@ public class VkTerrainRenderer {
         //pipeline apart from empty geometry.
         var passPipeline = Boolean.getBoolean("voxy.directDrawOpaque") ? this.terrainOpaque : this.terrainTranslucent;
         this.renderTerrain(viewport, viewport.colour, passPipeline, TRANSLUCENT_OFFSET * 5L * 4, 4 * 4, maxDraw, false);
-        this.renderFlatWater(viewport);
         if (countWater) {
             //The copy is queued right after the draw and before next frame's zeroing, so
             //the value read is this frame's count even if the callback lands later.
