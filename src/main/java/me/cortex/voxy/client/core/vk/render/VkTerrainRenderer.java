@@ -175,7 +175,10 @@ public class VkTerrainRenderer {
                         //The water sheet goes back to the sorted translucent pass: the plain
                         //opaque command raised the seam step from 2.3 to 4.2 px.
                         //-Dvoxy.waterInOpaque=true brings the plain command back.
-                        .defIf("VOXY_WATER_IN_OPAQUE", Boolean.getBoolean("voxy.waterInOpaque"))
+                        //On by default: the translucent pipeline's blend state removes every
+                        //fragment (measured), so the water sheet goes through the opaque pass,
+                        //which draws. -Dvoxy.waterInOpaque=false restores the old path.
+                        .defIf("VOXY_WATER_IN_OPAQUE", Boolean.parseBoolean(System.getProperty("voxy.waterInOpaque", "true")))
                         //-Dvoxy.waterForceVisible=true: a section with translucent quads counts
                         //as visible even when the visibility buffer does not mark it.
                         .defIf("VOXY_WATER_FORCE_VISIBLE", Boolean.getBoolean("voxy.waterForceVisible"))
