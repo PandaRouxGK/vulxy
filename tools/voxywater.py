@@ -310,6 +310,10 @@ def main():
         sys.exit("--label is needed to run the client")
 
     os.makedirs(CAPTURES, exist_ok=True)
+    #The client rewrites options.txt when it exits, so stop it first: otherwise its
+    #shutdown puts its own render distance back over the one set below.
+    stop_client()
+    time.sleep(4)
     #Clouds drift on their own clock and they cross the water in the view from
     #above, so they are the first thing to freeze.
     set_option("renderClouds", '"false"')

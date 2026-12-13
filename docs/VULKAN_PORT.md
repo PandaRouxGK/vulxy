@@ -581,6 +581,58 @@ colour and texture difference between the flat LOD sheet and the textured near w
 the same distance. The measurement is kept in `tools/waterfadeband.py` and
 `tools/voxywater.py --grad`, so the next attempt starts from these numbers.
 
+### The dissolve: built, measured, and not shipped either
+
+After a retest in game the report was: the LOD water **covers what is in front of it**,
+it is **too pale and too opaque**, and the seam is still a hard step. The proposed tool
+was a dissolve: keep or drop each water pixel by a stable screen-space noise against its
+coverage, so the edge becomes a grain that thins out and a dropped pixel shows what is
+already drawn under it.
+
+It was built as one feature, with the value still outside the 96 byte scene block (8 byte
+push constant on Vulkan, two uniforms on GL, `WaterFade` logs `Voxy water dissolve starts at
+256.0 blocks, over 64.0 blocks`). Water coverage was the product of two ramps:
+
+* the **grown band**: a water quad grows `FLUID_EDGE_EPSILON` cells past its own cells to
+  close the cracks of a level boundary; the outer part of that band is diced out with the
+  noise, the inner 55% stays opaque so the cracks stay closed;
+* the **distance**: full coverage past the vanilla render distance, diced in from there.
+
+Measured on `water-test`, 854x480, same two cameras:
+
+| measure | before | with the dissolve |
+| --- | --- | --- |
+| dark pixels, eye-level pose region 600..850 x 320..400 | 24 | **189** |
+| dark pixels, view from above region 560..850 x 235..345 | 0 | **7** |
+| colour gap sheet / near water, eye-level (mean channel) | 40.5 | 41.2 |
+| largest row-to-row step at the seam | 4.6 | 4.7 |
+| pale pixels inside the near-water box | 608 | 609 |
+
+It is **not shipped**: three of the four numbers get worse or stay the same. Thinning the
+water over the sea removes the surface and shows the sea bed, which is dark, so the
+coverage route cannot soften this seam. The gap of 40.5 between the sheet and the near
+water at the same distance is a **colour** gap, not a coverage gap.
+
+One finding is worth keeping for the next attempt: the far sheet reads **(199,202,218)**,
+almost grey, against **(167,192,239)** for the near water, and the vanilla render-distance
+fog is switched off on purpose (`MixinFogRenderer` sets `renderDistanceStart/End` to
+999999999). So the LOD water is drawn without the biome water tint and without the haze
+that makes the near water dark blue. Tinting the fluid quads with the biome water colour,
+the way vanilla does it, is the next thing to try: it is a bake-side change in
+`ModelFactory`, it cannot open a hole, and it targets the colour gap directly.
+
+### Render distance 5 cannot be set in this client
+
+Every retest asks for a measurement at 5 chunks. `water-test/options.txt` is written with
+`renderDistance:5` (and `simulationDistance:5`) after the client is stopped, and 26.4
+**rewrites the file to 16 and 12 at load**, every time: 5, 8 and 12 all come back as 16,
+while `maxFps` and the other keys written next to them are kept, so the file is read and
+these two keys are clamped. The log then says `Changing view distance to 16, from 10`.
+`tools/voxywater.py` now stops the client before it writes the file (its own shutdown used
+to put the old value back over the new one), which removed that race but not the clamp.
+All the captures above are therefore at 16 chunks, where the vanilla boundary sits two
+pixels under the horizon at the eye-level pose.
+
 ## Planet-face masking on the Vulkan core
 
 Cubism draws the cube planet once per face and masks the faces the camera cannot see.
