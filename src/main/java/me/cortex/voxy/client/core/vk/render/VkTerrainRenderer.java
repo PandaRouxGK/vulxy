@@ -201,7 +201,9 @@ public class VkTerrainRenderer {
         var flatDesc = new VkShaderPipeline.GfxDesc();
         flatDesc.name = "flatwater";
         flatDesc.vertGlsl = VkShaderSource.load("voxy:flatwater/flatwater.vert",
-                VkShaderSource.defs().props(this.properties).build());
+                VkShaderSource.defs().props(this.properties)
+                        .defIf("VOXY_FLATWATER_FULLSCREEN", Boolean.getBoolean("voxy.flatWaterFullscreen"))
+                        .build());
         flatDesc.fragGlsl = VkShaderSource.load("voxy:flatwater/flatwater.frag",
                 VkShaderSource.defs()
                         .defIf("VOXY_FLATWATER_TINT", Boolean.getBoolean("voxy.debugWaterTint"))

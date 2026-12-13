@@ -12,6 +12,15 @@ layout(binding = 1, std430) readonly buffer Entries {
 };
 
 void main() {
+#ifdef VOXY_FLATWATER_FULLSCREEN
+    //Probe: ignore the buffer and cover the whole screen, depth 0. If this shows nothing,
+    //the pass does not write at all and the fault is above the position read.
+    uint fv = uint(gl_VertexIndex);
+    float fx = (fv == 1u || fv == 2u || fv == 4u) ? 1.0 : -1.0;
+    float fy = (fv == 2u || fv == 4u || fv == 5u) ? 1.0 : -1.0;
+    gl_Position = vec4(fx, fy, 0.0, 1.0);
+    return;
+#endif
     uint base = uint(gl_InstanceIndex) * 6u;
     vec2 origin = vec2(float(int(data[base + 0u])), float(int(data[base + 1u])));
     float cell = float(data[base + 2u]);
