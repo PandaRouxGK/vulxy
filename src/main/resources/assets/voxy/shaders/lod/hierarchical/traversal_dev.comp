@@ -125,7 +125,14 @@ void traverse(in UnpackedNode node) {
     setupScreenspace(node);
     //debugDumpNode(node);
 
+    //-Dvoxy.waterNoOcclusion=true cuts the occlusion test for every node, to tell whether the
+    //HiZ test is what drops the LOD sea. The depth image it reads holds opaque geometry only,
+    //so a section that is all water is tested against terrain it does not contain.
+#ifdef WATER_NO_OCC
+    if (outsideFrustum()) {
+#else
     if (outsideFrustum() || isCulledByHiz()) {
+#endif
         //printf("culled");
     } else {
         //It is visible, TODO: maybe do a more detailed hiz test? (or make it so that )

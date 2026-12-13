@@ -107,6 +107,7 @@ public class VkTraversal {
                         .def("LOCAL_SIZE_BITS", this.localWorkSizeBits)
                         .def("MAX_REQUEST_QUEUE_SIZE", MAX_REQUEST_QUEUE_SIZE)
                         .def("HIZ_BINDING", HIZ_BINDING)
+                        .defIf("WATER_NO_OCC", Boolean.getBoolean("voxy.waterNoOcclusion"))
                         .def("SCENE_UNIFORM_BINDING", SCENE_UNIFORM_BINDING)
                         .def("REQUEST_QUEUE_BINDING", REQUEST_QUEUE_BINDING)
                         .def("RENDER_QUEUE_BINDING", RENDER_QUEUE_BINDING)
