@@ -677,6 +677,7 @@ public class VkTerrainRenderer {
     private static final boolean FLAT_WATER_PASS =
             Boolean.parseBoolean(System.getProperty("voxy.flatWaterPass", "true"));
     private int flatWaterCalls;
+    private int pathCalls;
     /** Set just before the opaque terrain pass: the flat water is drawn inside that pass's scope. */
     private boolean flatWaterPending;
     private VkShaderPipeline flatWaterPipeline;
@@ -690,6 +691,7 @@ public class VkTerrainRenderer {
     }
 
     public void renderOpaque(VkViewport viewport, boolean clearTargets) {
+        if ((this.pathCalls++ % 120) == 0) me.cortex.voxy.common.Logger.info("Voxy path: opaque");
         //Build pipelines BEFORE the section-count guard: within a frame geometry is
         // uploaded after this call (nodeManager.tick/buildDrawCalls), so renderTemporal/
         // renderTranslucent can see sectionCount>0 later this same frame. If we skipped
@@ -704,9 +706,16 @@ public class VkTerrainRenderer {
         //3.2% of a full-screen quad through, the terrain scope covers the whole image.
         this.flatWaterPending = true;
         this.renderTerrain(viewport, viewport.colour, this.terrainOpaque, 0, 4 * 3, maxDraw, clearTargets);
+        //Fallback: if the pending check inside renderTerrain was not reached (early return), draw
+        //here instead, so the pass always runs at least once per frame it was asked for.
+        if (this.flatWaterPending) {
+            this.flatWaterPending = false;
+            this.renderFlatWater(viewport);
+        }
     }
 
     public void renderTemporal(VkViewport viewport) {
+        if ((this.pathCalls % 120) == 60) me.cortex.voxy.common.Logger.info("Voxy path: temporal");
         this.ensureTerrainPipelines(viewport);
         if (this.geometry.getSectionCount() == 0) return;
         int cap = Math.min(this.geometry.getSectionCount(), VkViewport.TEMPORAL_DRAW_COUNT);
@@ -724,6 +733,7 @@ public class VkTerrainRenderer {
      * pass painted no pixel, not that a later pass covered it.
      */
     public void renderTranslucent(VkViewport viewport) {
+        if ((this.pathCalls % 120) == 90) me.cortex.voxy.common.Logger.info("Voxy path: translucent");
         this.ensureTerrainPipelines(viewport);
         if (this.geometry.getSectionCount() == 0) return;
         int cap = Math.min(this.geometry.getSectionCount(), VkViewport.TRANSLUCENT_DRAW_COUNT);
