@@ -56,6 +56,7 @@ layout(location = 0) out vec4 outColour;
 
 #import <voxy:lod/gl46/bindings.glsl>
 #import <voxy:lod/lighting.glsl>
+#import <voxy:lod/fluid.glsl>
 
 
 #import <voxy:util/depthutils.glsl>
@@ -223,6 +224,21 @@ void main() {
     #if !defined(PATCHED_SHADER_ALLOW_DERIVATIVES) && !defined(VOXY_VULKAN_SAMPLE_MASK_DISCARD)
     if (gl_HelperInvocation) {
         return;
+    }
+    #endif
+
+    //The LOD water is drawn blended over the sea bed, and what it shows through is the
+    //dark bed, not more water. That makes the sheet a dark band with a visible grid of
+    //one-block tiles, next to vanilla water that reads flat and bright at the same
+    //distance: vanilla water at ~250 blocks is (84,104,179) and the blended sheet is
+    //(50,68,139), while the sheet's own colour is (84,105,180). Draw the water without
+    //that blend, so it reads at its own colour, the grid goes away and the band joins
+    //the vanilla water at the border. Nothing is lost behind it: at this distance the
+    //vanilla water reads almost opaque too. The far-water hole count stays at 2 pixels
+    //at eye level and 0 from above, and the grown band still covers the cracks.
+    #ifdef TRANSLUCENT
+    if (isFluidQuad) {
+        colour.a = 1.0;
     }
     #endif
 

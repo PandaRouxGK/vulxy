@@ -753,6 +753,28 @@ range (`FLUID_EDGE_EPSILON`, two cells at 256 blocks), not the sheet covering th
 world. Captures: `captures/voxy/seam_zone_ref_a.png`, `seam_zone_noblend.png`,
 `seam_zone_ref_a_down30.png`.
 
+### The dark band was the blend, and the fix is drawn opaque
+
+Killian saw no change at all, and he was right: every water turn so far ended in "no
+clear gain" and was thrown away. So the test changed. A difference on the crops comes
+first, the numbers only check that nothing got worse.
+
+Two candidates were built, captured and rejected on sight (`captures/voxy/coast4x_*`,
+`coast_down30_*`):
+
+| candidate | far-water holes, eye level / from above | what it looked like |
+| --- | --- | --- |
+| bounding the grown band (alpha fade inside it) | 76 / 362 | white speckles and black lines in the band |
+| edge fade over the last 64 blocks | 342 / 4 546 | the water disappears before the border, the bed shows |
+| **water drawn opaque** (shipped) | **2 / 0** | smooth deep blue, no grid, no stripes |
+
+The cause of the grid of one-block tiles and of the dark striped band was the blend
+itself: the sheet is blended over the sea bed, not over more water, so every tile shows
+the dark bed under it. Drawing the water at its own colour (`colour.a = 1.0` for fluid
+quads in the translucent pass) removes the grid and the stripes, and it never opens a
+hole: the far-water hole count stays at 2 pixels at eye level and 0 from above, the
+seam step stays at 4,6 and the LOD water still draws 0 pixels over vanilla terrain.
+
 ### Render distance 5 cannot be set in this client
 
 Every retest asks for a measurement at 5 chunks. `water-test/options.txt` is written with
