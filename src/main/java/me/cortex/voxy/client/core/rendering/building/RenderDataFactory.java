@@ -66,6 +66,11 @@ public class RenderDataFactory {
     private int maxY;
     private int maxZ;
 
+    //Local boxes of the water quads and of the ground quads of the section being built.
+    private int fMinX, fMinY, fMinZ, fMaxX, fMaxY, fMaxZ;
+    private int oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ;
+    private static final java.util.concurrent.atomic.AtomicInteger BOX_LOGS = new java.util.concurrent.atomic.AtomicInteger();
+
     private int quadCount = 0;
     //The raw cells of the section being meshed, set by prepareSectionData.
     private long[] rawSectionData;
@@ -173,6 +178,34 @@ public class RenderDataFactory {
             long bufferOffset = (RenderDataFactory.this.quadCounters[bufferIdx]++)*8L + bufferIdx*8L*(1<<16);
             MemoryUtil.memPutLong(RenderDataFactory.this.quadBufferPtr + bufferOffset, quad);
 
+
+            //Same local box, kept apart for water and for ground, so the two can be compared
+            //in world space once the section is done (see the log at the end of the build).
+            {
+                int lx0, lx1, ly0, ly1, lz0, lz1;
+                if (axis == 0) {
+                    lx0 = x; lx1 = x + length; lz0 = z; lz1 = z + width; ly0 = auxPos; ly1 = auxPos;
+                } else if (axis == 1) {
+                    lx0 = x; lx1 = x + length; ly0 = z; ly1 = z + width; lz0 = auxPos; lz1 = auxPos;
+                } else {
+                    ly0 = x; ly1 = x + length; lz0 = z; lz1 = z + width; lx0 = auxPos; lx1 = auxPos;
+                }
+                if (this.fluidQuad) {
+                    RenderDataFactory.this.fMinX = Math.min(RenderDataFactory.this.fMinX, lx0);
+                    RenderDataFactory.this.fMaxX = Math.max(RenderDataFactory.this.fMaxX, lx1);
+                    RenderDataFactory.this.fMinY = Math.min(RenderDataFactory.this.fMinY, ly0);
+                    RenderDataFactory.this.fMaxY = Math.max(RenderDataFactory.this.fMaxY, ly1);
+                    RenderDataFactory.this.fMinZ = Math.min(RenderDataFactory.this.fMinZ, lz0);
+                    RenderDataFactory.this.fMaxZ = Math.max(RenderDataFactory.this.fMaxZ, lz1);
+                } else {
+                    RenderDataFactory.this.oMinX = Math.min(RenderDataFactory.this.oMinX, lx0);
+                    RenderDataFactory.this.oMaxX = Math.max(RenderDataFactory.this.oMaxX, lx1);
+                    RenderDataFactory.this.oMinY = Math.min(RenderDataFactory.this.oMinY, ly0);
+                    RenderDataFactory.this.oMaxY = Math.max(RenderDataFactory.this.oMaxY, ly1);
+                    RenderDataFactory.this.oMinZ = Math.min(RenderDataFactory.this.oMinZ, lz0);
+                    RenderDataFactory.this.oMaxZ = Math.max(RenderDataFactory.this.oMaxZ, lz1);
+                }
+            }
 
             //Update AABB bounds
             if (axis == 0) {//Y
@@ -1778,6 +1811,10 @@ public class RenderDataFactory {
         this.maxX = Integer.MIN_VALUE;
         this.maxY = Integer.MIN_VALUE;
         this.maxZ = Integer.MIN_VALUE;
+        this.fMinX = this.fMinY = this.fMinZ = Integer.MAX_VALUE;
+        this.fMaxX = this.fMaxY = this.fMaxZ = Integer.MIN_VALUE;
+        this.oMinX = this.oMinY = this.oMinZ = Integer.MAX_VALUE;
+        this.oMaxX = this.oMaxY = this.oMaxZ = Integer.MIN_VALUE;
 
         Arrays.fill(this.quadCounters,0);
         Arrays.fill(this.opaqueMasks, 0);
@@ -1807,6 +1844,22 @@ public class RenderDataFactory {
         }
 
         VoxyDebugFluidStats.section(section.lvl, this.fluidQuadsThisSection != 0);
+        if (VoxyDebugFluidStats.enabled() && section.lvl >= 1 && this.fluidQuadsThisSection != 0
+                && this.oMaxX != Integer.MIN_VALUE && BOX_LOGS.getAndIncrement() < 3) {
+            //World boxes: the section origin plus the local box times the cell size.
+            int scale = 1 << section.lvl;
+            int ox = section.x << (5 + section.lvl);
+            int oy = section.y << (5 + section.lvl);
+            int oz = section.z << (5 + section.lvl);
+            Logger.info("Voxy box: lvl=" + section.lvl + " sec=" + WorldEngine.pprintPos(section.key)
+                    + " waterQuads=" + this.fluidQuadsThisSection
+                    + " waterX=" + (ox + this.fMinX * scale) + ".." + (ox + this.fMaxX * scale)
+                    + " waterY=" + (oy + this.fMinY * scale) + ".." + (oy + this.fMaxY * scale)
+                    + " waterZ=" + (oz + this.fMinZ * scale) + ".." + (oz + this.fMaxZ * scale)
+                    + " groundX=" + (ox + this.oMinX * scale) + ".." + (ox + this.oMaxX * scale)
+                    + " groundY=" + (oy + this.oMinY * scale) + ".." + (oy + this.oMaxY * scale)
+                    + " groundZ=" + (oz + this.oMinZ * scale) + ".." + (oz + this.oMaxZ * scale));
+        }
         if (VoxyDebugFluidStats.enabled()) {
             //Count the raw voxels on the sea row (y=63) of this section, once per level.
             int scale = 1 << section.lvl;
