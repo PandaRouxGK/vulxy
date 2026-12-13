@@ -664,6 +664,7 @@ public class VkTerrainRenderer {
     //Flat ocean pass: one quad per section at sea level, drawn after the terrain passes.
     private static final boolean FLAT_WATER_PASS =
             Boolean.parseBoolean(System.getProperty("voxy.flatWaterPass", "true"));
+    private int flatWaterCalls;
     private VkShaderPipeline flatWaterPipeline;
     private VkBuffer flatWaterBuffer;
 
@@ -747,6 +748,11 @@ public class VkTerrainRenderer {
         int quads = bytes / 24;
         if (quads == 0) return;
         if (bytes > this.flatWaterBuffer.sizeBytes()) return;//hard ceiling, never overrun
+        //One line every sixty calls: the pass reached, the buffer size it saw, the instances asked.
+        if ((this.flatWaterCalls++ % 60) == 0) {
+            me.cortex.voxy.common.Logger.info("Voxy flatwater pass: calls=" + this.flatWaterCalls
+                    + " bytes=" + bytes + " instances=" + quads);
+        }
 
         long ptr = this.uploadStream.upload(this.flatWaterBuffer, 0, bytes);
         var src = me.cortex.voxy.client.core.rendering.building.FlatWaterQuads.data();
