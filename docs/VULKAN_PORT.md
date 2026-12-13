@@ -621,6 +621,58 @@ that makes the near water dark blue. Tinting the fluid quads with the biome wate
 the way vanilla does it, is the next thing to try: it is a bake-side change in
 `ModelFactory`, it cannot open a hole, and it targets the colour gap directly.
 
+### The water tint was already the vanilla one
+
+The next step was to tint the LOD water quads with the biome water colour at bake time.
+A log line in `ModelFactory` (one per fluid model, `Voxy fluid tint: ...`) shows it is
+already the case, straight from vanilla:
+
+```
+Voxy fluid tint: Block{minecraft:water}[level=0] sources=1 biomeDependent=true plains=0xff3f76e4
+Voxy fluid tint: Block{minecraft:lava}[level=0] sources=none biomeDependent=false plains=0xffffffff
+```
+
+`0xff3f76e4` is the plains water colour, the same value `BlockTintSources.water()` gives,
+and the model is marked biome dependent, so each section gets its own biome colour from
+the LUT. Lava has no tint source and keeps its sprite colour; ice and the other blocks are
+not fluids and never take this path.
+
+A fallback was added for a fluid whose model has no tint source (use
+`BlockTintSources.water()` for water only), then removed: it never triggers, and two
+captures of the two builds differ by less than the session to session spread, so it had no
+gain (see the numbers below). The tint is therefore not the cause of the pale sheet.
+
+### The fog was not added, on purpose
+
+`MixinFogRenderer` sets `renderDistanceStart/End` to 999999999 so the vanilla chunks do not
+fade out at the render distance. That is the whole point of voxy: the LOD replaces the
+fade. Adding the vanilla distance fog to the LOD water only would make the LOD water fade
+while the vanilla water next to it does not, which is a new colour step, not a smaller one.
+Nothing was added.
+
+### Where the colour gap still comes from
+
+Same two cameras, `water-test`, 16 chunks, 854x480. `tools/waterseam.py` prints the four
+numbers of the report; it takes the sheet box and the near-water box below.
+
+| run | gap sheet / near (pose) | largest row step | dark (pose) | dark (from above) | sheet over near water |
+| --- | --- | --- | --- | --- | --- |
+| `r5base`, first session | 40.5 | 4.6 | 24 | 0 | 608 |
+| `ref_a`, same build as delivered | 41.2 | 4.5 | 2 | 0 | 611 |
+| `ref_b`, same build | 41.2 | 4.6 | 2 | 0 | 608 |
+| `ref_c`, same build | 41.2 | 4.7 | 2 | 0 | 609 |
+| `tint1`, with the tint fallback | 41.3 | 4.5 | 2 | 0 | 601 |
+
+Three launches of one build give the same gap to a tenth and the same dark count, so the
+reference is 41.2 / 4.6 / 2 / 0 and the 24 of the first session was an outlier. The tint
+fallback lands inside that spread, which is why it was thrown away. Two captures of the same scene show the far sheet at **(69,88,156)** against
+**(34,48,109)** for the near water, and the opaque pass tinted green
+(`-Dvoxy.debugPassTint=opaque`) shows that the pale area in the view from above is **not**
+LOD opaque terrain. The remaining causes to look at, in this order: the mip level of the
+water sprite at 256 blocks (the LOD sheet is flat, the near water is not), and what sits
+behind the surface at a high LOD level, where the water column has no bed under it, so the
+sheet blends over the sky instead of over the dark sea bed.
+
 ### Render distance 5 cannot be set in this client
 
 Every retest asks for a measurement at 5 chunks. `water-test/options.txt` is written with
