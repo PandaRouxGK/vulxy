@@ -198,6 +198,9 @@ public class VkTerrainRenderer {
                         .def("TRANSLUCENT_WRITE_BASE", 1024)
                         .def("TRANSLUCENT_DISTANCE_BUFFER_BINDING", 5)
                         .def("TRANSLUCENT_OFFSET", TRANSLUCENT_OFFSET)
+                        //-Dvoxy.translucentHardcode=true: every sorted command draws quad 0,
+                        //so the metadata cannot be the reason nothing appears.
+                        .defIf("VOXY_TRANSLUCENT_HARDCODE", Boolean.getBoolean("voxy.translucentHardcode"))
                         .build()),
                 0, List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1), VkShaderPipeline.ssbo(2),
                         VkShaderPipeline.ssbo(3), VkShaderPipeline.ssbo(4), VkShaderPipeline.ssbo(5)));

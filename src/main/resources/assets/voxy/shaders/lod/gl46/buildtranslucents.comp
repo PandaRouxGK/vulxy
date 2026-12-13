@@ -47,5 +47,11 @@ void main() {
     dist = (TRANSLUCENT_WRITE_BASE-1)-min(dist, (TRANSLUCENT_WRITE_BASE-1));
 
     uint drawPtr = atomicAdd(translucentCommandData[dist],1)+TRANSLUCENT_OFFSET;
+#ifdef VOXY_TRANSLUCENT_HARDCODE
+    //Test only: every command draws the first quad of the section (count = 6 indices,
+    //base = 0), so the metadata is out of the picture. Magenta means meta.b was read wrong.
+    writeCmd(drawPtr, drawId, 0u, 1u);
+#else
     writeCmd(drawPtr, drawId, extractQuadStart(meta), meta.b.x&0xFFFF);
+#endif
 }
