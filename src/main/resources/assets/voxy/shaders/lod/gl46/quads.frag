@@ -284,6 +284,12 @@ void main() {
         //textured water further out, so the two waters meet on one colour. The blend is
         //applied after computeColour, which multiplies the colour by the tint and light.
         waterBorder = 1.0 - smoothstep(256.0f, 256.0f + WATER_BORDER_BAND, viewDistance);
+        #ifdef VOXY_DEBUG_WATER_INVISIBLE
+        //-Dvoxy.debugWaterInvisible=true draws the water at alpha 0: whatever shows in
+        //its place is the geometry that stands behind it. Sand or kelp under the sheet
+        //means the sea bed is meshed and drawn; sky or nothing means it is culled.
+        colour.a = 0.0;
+        #endif
     }
     #endif
 
