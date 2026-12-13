@@ -93,7 +93,16 @@ void main() {
         msk |= uint(((counts.x>>16)&0xFFFFu)!=0)<<6;
 
 
-        uint cmdCnt = bitCount(msk);
+        //Water sheet pass: the translucent range of this section also goes out as a plain
+        //opaque command, so the sea is drawn without the distance bucket list. It keeps
+        //its own slot at the end of this section's commands.
+#ifdef VOXY_WATER_IN_OPAQUE
+        uint waterCmd = (counts.x&0xFFFFu)!=0 ? 1u : 0u;
+#else
+        uint waterCmd = 0u;
+#endif
+        uint plainCmdCnt = bitCount(msk);
+        uint cmdCnt = plainCmdCnt + waterCmd;
         uint cmdPtr = atomicAdd(opaqueDrawCount, cmdCnt);
 
         uint tCmdPtr = 0;
@@ -120,6 +129,9 @@ void main() {
             #ifdef HAS_STATISTICS
             totalQuads += count;
             #endif
+#ifdef VOXY_WATER_IN_OPAQUE
+            writeCmd(cmdPtr + plainCmdCnt, drawId, ptr, count);
+#endif
         }
         ptr += count;
 
