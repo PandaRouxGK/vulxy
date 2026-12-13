@@ -66,10 +66,26 @@ layout(location = 0) out vec4 outColour;
 #import <voxy:lod/lighting.glsl>
 #import <voxy:lod/fluid.glsl>
 
-//Lowest alpha the LOD water is drawn with. Vanilla water keeps the sprite alpha
-//everywhere; at LOD range the sprite alpha lets too much of the dark sea bed
-//through, so the sheet reads as a dark band. This value keeps the depth under the
-//surface readable and keeps the dark band away.
+//Alpha of the LOD water. The sheet is one plane at sea level, so the depth of the water
+//column is not in the pixels: the distance of the surface along the view stands for it,
+//because a ray that leaves the eye at an angle goes deeper as it goes further.
+//WATER_LINE_ALPHA is the alpha on the seam itself, where the sheet must keep the flat
+//vanilla colour and hide the join; WATER_SEE_ALPHA is the alpha just behind it, low
+//enough to read the sand and the kelp through the water; WATER_DEEP_ALPHA is reached
+//again further out, where the water is thick and only blue should be left.
+#ifndef WATER_LINE_ALPHA
+#define WATER_LINE_ALPHA 0.92f
+#endif
+#ifndef WATER_SEE_ALPHA
+#define WATER_SEE_ALPHA 0.68f
+#endif
+#ifndef WATER_DEEP_ALPHA
+#define WATER_DEEP_ALPHA 0.95f
+#endif
+//Distance in blocks over which the water thickens back to blue.
+#ifndef WATER_ABSORB_LENGTH
+#define WATER_ABSORB_LENGTH 700.0f
+#endif
 #define WATER_MIN_ALPHA_VALUE 0.90f
 
 
@@ -270,12 +286,31 @@ void main() {
     }
     #endif
     if (isWater) {
-        //The water keeps the sprite's own alpha, which is what vanilla water uses, but
-        //it is never allowed to fall below WATER_MIN_ALPHA: under it the dark sea bed
-        //shows through the sheet and the far water turns into a dark band with a grid
-        //of one-block tiles over it. At WATER_MIN_ALPHA the sheet still lets the depth
-        //and the relief under the surface read, and it stays clear of that band.
-        colour.a = clamp(max(colour.a, WATER_MIN_ALPHA_VALUE), 0.0, 1.0);
+        //Transparency by the thickness of the water the ray goes through. Vanilla water
+        //shows the bed on a shallow bank and turns into blue over deep water; a single
+        //alpha cannot do both, and at 0.90 the sheet hid the bed everywhere. The alpha is
+        //therefore built from three parts: opaque on the seam line, clear just behind it
+        //so the bed and its relief come through, then thickening with distance, which is
+        //the absorption of the water column.
+        float behindSeam = max(viewDistance - 256.0f, 0.0f);
+        //Opaque on the line, clear within a few blocks behind it: the seam needs the flat
+        //vanilla colour, and the metric reads the sheet on the very line.
+        float onLine = 1.0f - smoothstep(0.0f, 24.0f, behindSeam);
+        float seeThrough = mix(WATER_SEE_ALPHA, WATER_LINE_ALPHA, onLine);
+        //Absorption: the longer the water column along the ray, the more of the sheet's
+        //own blue and the less of the bed. Exponential, so the near water stays clear and
+        //the far water settles to blue instead of stepping.
+        float thick = 1.0f - exp(-behindSeam / WATER_ABSORB_LENGTH);
+        colour.a = clamp(mix(seeThrough, WATER_DEEP_ALPHA, thick), 0.0f, 1.0f);
+        //A blend can only mix the water colour with the bed; it cannot filter the bed like
+        //real water does. A clear sheet over a fully lit sand bank therefore read as a
+        //washed-out white patch. The water colour itself goes to a deeper blue as the
+        //column thickens, so the sand comes through tinted blue and the far water ends on
+        //blue alone.
+        //The tint starts just behind the seam line and grows with the thickness, so a
+        //shallow bank reads as sand seen through blue water and not as a pale patch.
+        float depthTint = clamp((1.0f - onLine) * 0.35f + thick * 0.45f, 0.0f, 0.75f);
+        colour.rgb = mix(colour.rgb, vec3(0.05f, 0.18f, 0.44f), depthTint);
         //The vanilla water stops at the render distance and the LOD water starts there,
         //so the two meet in a line. Vanilla water at that distance reads as one flat
         //colour, measured from the capture at (0.33, 0.41, 0.70), and this sheet's own
