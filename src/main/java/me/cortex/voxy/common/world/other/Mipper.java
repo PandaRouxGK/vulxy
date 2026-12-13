@@ -14,6 +14,8 @@ public class Mipper {
 
 
     //TODO: instead of opacity only, add a level to see if the visual bounding box allows for seeing through top down etc
+    private static final boolean WATER_FIRST_MIP = Boolean.getBoolean("voxy.waterFirstMip");
+
     //Sky light of the brightest of the eight cells, and the same for block light.
     private static int brightestLight(long I000, long I100, long I001, long I101,
                                       long I010, long I110, long I011, long I111) {
@@ -37,29 +39,31 @@ public class Mipper {
 
 
 
-        //Water first. The sea surface is one block thick, and the rule below keeps the most
-        //opaque block of the eight, so a cell of water over sand came out as sand and the
-        //column lost its water. Whole stretches of the LOD sea then had no surface at all,
-        //which is what the stripes were. A cell whose top row holds water is water, whatever
-        //the ground under it, and whatever the detail size of the cell.
-        int fluidIdx = -1;
-        if (mapper.isFluidBlock(I111)) {
-            fluidIdx = 7;
-        } else if (mapper.isFluidBlock(I011)) {
-            fluidIdx = 3;
-        } else if (mapper.isFluidBlock(I110)) {
-            fluidIdx = 6;
-        } else if (mapper.isFluidBlock(I010)) {
-            fluidIdx = 2;
-        }
-        if (fluidIdx >= 0) {
-            long block = switch (fluidIdx) {
-                case 2 -> I010;
-                case 3 -> I011;
-                case 6 -> I110;
-                default -> I111;
-            };
-            return withLight(block, brightestLight(I000, I100, I001, I101, I010, I110, I011, I111));
+        //The water-first rule (a cell whose top row holds water stays water) is pulled out:
+        //it lifted the LOD sea in the cells that held ground, and the sheet then stepped
+        //against the near area (seam gap 14.7 -> 54.2 px, gap 36 -> 117 px on the pose).
+        //A reduced cell takes its water from the same row as its neighbours, so the surface
+        //stays at one height. -Dvoxy.waterFirstMip=true brings the rule back.
+        if (WATER_FIRST_MIP) {
+            int fluidIdx = -1;
+            if (mapper.isFluidBlock(I111)) {
+                fluidIdx = 7;
+            } else if (mapper.isFluidBlock(I011)) {
+                fluidIdx = 3;
+            } else if (mapper.isFluidBlock(I110)) {
+                fluidIdx = 6;
+            } else if (mapper.isFluidBlock(I010)) {
+                fluidIdx = 2;
+            }
+            if (fluidIdx >= 0) {
+                long block = switch (fluidIdx) {
+                    case 2 -> I010;
+                    case 3 -> I011;
+                    case 6 -> I110;
+                    default -> I111;
+                };
+                return withLight(block, brightestLight(I000, I100, I001, I101, I010, I110, I011, I111));
+            }
         }
 
         int max = -1;
