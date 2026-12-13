@@ -239,6 +239,8 @@ public class VkTerrainRenderer {
         var cardinalLight = net.minecraft.client.Minecraft.getInstance().level.cardinalLighting();
         String vert = VkShaderSource.load("voxy:lod/gl46/quads3.vert", VkShaderSource.defs().props(this.properties)
                 .defIf("VOXY_DEBUG_FLUID_MARKER", FLUID_MARKER)
+                //-Dvoxy.waterForceCenter=true: far quads land as a fixed square at the centre.
+                .defIf("VOXY_WATER_FORCE_CENTER", Boolean.getBoolean("voxy.waterForceCenter"))
                 .def("NO_SHADE_FACE_TINT", cardinalLight.up())
                 .def("UP_FACE_TINT", cardinalLight.up())
                 .def("DOWN_FACE_TINT", cardinalLight.down())
@@ -386,6 +388,8 @@ public class VkTerrainRenderer {
         var translucentVert = VkShaderSource.load("voxy:lod/gl46/quads3.vert", VkShaderSource.defs().props(this.properties)
                 .defIf("VOXY_DEBUG_FLUID_MARKER", FLUID_MARKER)
                 .defIf("VOXY_DEBUG_FLUID_QUAD_COUNT", FLUID_MARKER && VoxyDebugFluidStats.enabled())
+                //-Dvoxy.waterForceCenter=true: far quads land as a fixed square at the centre.
+                .defIf("VOXY_WATER_FORCE_CENTER", Boolean.getBoolean("voxy.waterForceCenter"))
                 //-Dvoxy.waterForceCenter=true: far quads land as a fixed square at the centre.
                 .defIf("VOXY_WATER_FORCE_CENTER", Boolean.getBoolean("voxy.waterForceCenter"))
                 .def("NO_SHADE_FACE_TINT", cardinalLight.up())
