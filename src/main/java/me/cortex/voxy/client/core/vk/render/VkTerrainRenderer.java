@@ -209,6 +209,10 @@ public class VkTerrainRenderer {
         flatDesc.colorFormat = VK_FORMAT_R8G8B8A8_UNORM;
         flatDesc.depthFormat = VK_FORMAT_D32_SFLOAT_S8_UINT;
         flatDesc.stencilFormat = VK_FORMAT_D32_SFLOAT_S8_UINT;
+        //The descriptor layout must carry every binding the shaders declare. Leaving it empty
+        //made vkUpdateDescriptorSets write into a layout with no bindings and the Intel driver
+        //took the process down with SIGSEGV.
+        flatDesc.bindings = java.util.List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1));
         flatDesc.depthTest = true;
         flatDesc.depthWrite = false;
         flatDesc.depthCompare = org.lwjgl.vulkan.VK10.VK_COMPARE_OP_LESS_OR_EQUAL;
