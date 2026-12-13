@@ -539,8 +539,47 @@ A fade that does not touch the growth band has to key on the distance to the van
 render distance, and that value is not in the shader: the scene block is
 `mat4 MVP, ivec3 baseSectionPos, uint frameId, vec3 cameraSubPos` (96 bytes), and Cubism's
 patch appends its own fields at byte 96 (`VoxySectionRendererMixin` uploads the face
-region there). Adding a field moves that block, so it needs a coordinated change in
-Cubism or a second binding. That is the open item.
+region there).
+
+### The distance fade was built and measured, and it is not shipped
+
+The value now reaches the shader **without touching the 96 byte block**: the Vulkan
+terrain pipeline pushes `float start, float width` as an 8 byte push constant
+(`VkShaderPipeline.Desc.pushConstantBytes`, pushed in `VkTerrainRenderer.renderTerrain`
+right after `pipeline.bind`), and the GL terrain shader gets two plain uniforms
+(`Shader.setUniformFloat`, set in `MDICSectionRenderer`). `WaterFade` reads
+`options.getEffectiveRenderDistance()*16` once and logs it. In `quads3.vert` the fade is
+`clamp((cameraDistance - start)/width, 0, 1)`, interpolated to `quads.frag`, which
+multiplies it into the alpha **after** `computeColour` (that call sets the water alpha, so
+an earlier multiply is overwritten). Only fluid quads get a value below 1; the pass
+constant stays 1, and the opaque and temporal passes push a start far behind the camera.
+Both facts were proven in game: the log line printed the value, and a debug tint
+(`-Dvoxy.debugWaterFadeTint=true`, red where the fade is below 1) painted the band, 27
+pixels at the eye-level pose.
+
+It is not shipped, because it does not do the job and it breaks the other rule. Same two
+cameras, `water-test`, 854x480, LOD sheet band 500..854 x 335..380:
+
+| build | dark pixels in the band | largest row-to-row colour step (x 660..850, y 335..380) |
+| --- | --- | --- |
+| no fade (shipped) | 2 | 7.3 |
+| ramp of 16 blocks | 2 | 7.3 |
+| ramp of 32 blocks | 2 | 7.8 |
+| ramp of 64 blocks | **52** | 8.3 |
+
+* The step does **not** go down, it goes up: the water alpha is already small, so
+  multiplying it moves the picture by at most **4.3/255** along 25 rows, and the dark dip
+  at the seam gets deeper, not softer ((62,80,150) becomes (61,77,141) at y 350).
+* A ramp wide enough to be seen **re-opens the holes**: 50 dark pixels appear in the band,
+  the sea bed and the foliage behind the water show through where the sheet thins out.
+  The narrow ramps keep 2 dark pixels only because they change the picture by about
+  1/255 over 3 or 4 rows, which is invisible at this render distance (16 chunks here, so
+  the vanilla boundary sits two rows under the horizon).
+
+So the LOD/vanilla water seam is not an alpha step that a ramp can smooth. It is a
+colour and texture difference between the flat LOD sheet and the textured near water at
+the same distance. The measurement is kept in `tools/waterfadeband.py` and
+`tools/voxywater.py --grad`, so the next attempt starts from these numbers.
 
 ## Planet-face masking on the Vulkan core
 

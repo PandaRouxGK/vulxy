@@ -218,6 +218,35 @@ def flat_runs(path, region, min_width=64):
     return {"runs": runs, "pixels": pixels, "min_width": min_width}
 
 
+def gradients(path, region):
+    """Biggest and mean colour step between neighbouring pixels of a region.
+
+    A hard seam is one big step; a fade spreads the same change over many
+    pixels, so the biggest step drops while the picture still reaches the same
+    colours on both sides.
+    """
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    px = im.load()
+    x0, x1, y0, y1 = region
+    biggest = 0.0
+    total = 0.0
+    n = 0
+    for y in range(y0 + 1, y1):
+        for x in range(x0 + 1, x1):
+            c = px[x, y]
+            dx = sum(abs(c[i] - px[x - 1, y][i]) for i in range(3)) / 3.0
+            dy = sum(abs(c[i] - px[x, y - 1][i]) for i in range(3)) / 3.0
+            g = max(dx, dy)
+            biggest = max(biggest, g)
+            total += g
+            n += 1
+    return {"max_gradient": round(biggest, 2),
+            "mean_gradient": round(total / n, 2),
+            "pixels": n,
+            "region": list(region)}
+
+
 def image_diff(a, b, region):
     """Mean absolute difference per channel over a region of two captures."""
     from PIL import Image
@@ -256,6 +285,7 @@ def main():
     ap.add_argument("--anim", type=float, default=0.0, help="seconds between two captures for the animation check")
     ap.add_argument("--region", help="x0,x1,y0,y1 for --flat and --diff")
     ap.add_argument("--flat", help="count flat colour runs in this capture")
+    ap.add_argument("--grad", help="biggest and mean colour step in this capture")
     ap.add_argument("--diff", nargs=2, help="mean channel difference between two captures")
     args = ap.parse_args()
 
@@ -265,12 +295,14 @@ def main():
     LOG = os.path.join(ROOT, INSTANCE, "logs", "latest.log")
     CAPTURES = os.path.join(ROOT, args.out)
 
-    if args.flat or args.diff:
+    if args.flat or args.diff or args.grad:
         if not args.region:
-            sys.exit("--region x0,x1,y0,y1 is needed with --flat and --diff")
+            sys.exit("--region x0,x1,y0,y1 is needed with --flat, --grad and --diff")
         region = tuple(int(v) for v in args.region.split(","))
         if args.flat:
             print(json.dumps(flat_runs(args.flat, region), indent=2))
+        if args.grad:
+            print(json.dumps(gradients(args.grad, region), indent=2))
         if args.diff:
             print(json.dumps(image_diff(args.diff[0], args.diff[1], region), indent=2))
         return
