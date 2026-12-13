@@ -46,7 +46,12 @@ void main() {
     //The -1 is because we want 0 to TRANSLUCENT_WRITE_BASE, exclusive of ending, not inclusive (0->1023)
     dist = (TRANSLUCENT_WRITE_BASE-1)-min(dist, (TRANSLUCENT_WRITE_BASE-1));
 
+#ifdef VOXY_TRANSLUCENT_NO_SORT
+    //Test only: no buckets, no prefix sum. Command i goes to slot i.
+    uint drawPtr = gl_GlobalInvocationID.x+TRANSLUCENT_OFFSET;
+#else
     uint drawPtr = atomicAdd(translucentCommandData[dist],1)+TRANSLUCENT_OFFSET;
+#endif
 #ifdef VOXY_TRANSLUCENT_HARDCODE
     //Test only: every command draws the first quad of the section (count = 6 indices,
     //base = 0), so the metadata is out of the picture. Magenta means meta.b was read wrong.

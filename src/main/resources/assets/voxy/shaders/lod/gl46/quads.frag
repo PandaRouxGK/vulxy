@@ -275,6 +275,12 @@ void main() {
     }
     #endif
 
+#ifdef VOXY_TRANSLUCENT_PAINT_ALL
+    //Test only: every fragment that reaches this point of the translucent pass comes out
+    //flat opaque magenta, water, glass and leaves alike.
+    colour = vec4(1.0f, 0.0f, 1.0f, 1.0f);
+#endif
+
     //Water is translucent, and translucency is only pleasant while the sea bed under it
     //reads as a bed: drawn at the sprite alpha alone the sheet turns into a dark band
     //with a grid of one-block tiles over it, drawn at alpha 1 it loses the depth and the

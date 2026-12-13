@@ -201,6 +201,9 @@ public class VkTerrainRenderer {
                         //-Dvoxy.translucentHardcode=true: every sorted command draws quad 0,
                         //so the metadata cannot be the reason nothing appears.
                         .defIf("VOXY_TRANSLUCENT_HARDCODE", Boolean.getBoolean("voxy.translucentHardcode"))
+                        //-Dvoxy.translucentNoSort=true: command i goes straight to slot i,
+                        //so the bucket offsets and the prefix sum are out of the picture.
+                        .defIf("VOXY_TRANSLUCENT_NO_SORT", Boolean.getBoolean("voxy.translucentNoSort"))
                         .build()),
                 0, List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1), VkShaderPipeline.ssbo(2),
                         VkShaderPipeline.ssbo(3), VkShaderPipeline.ssbo(4), VkShaderPipeline.ssbo(5)));
@@ -303,6 +306,8 @@ public class VkTerrainRenderer {
                 //-Dvoxy.waterNoFragmentReject=true: water quads skip the atlas, face and
                 //biome rejects and come out flat opaque magenta.
                 .defIf("VOXY_WATER_NO_REJECT", Boolean.getBoolean("voxy.waterNoFragmentReject"))
+                //-Dvoxy.translucentPaintAll=true: every translucent fragment goes magenta.
+                .defIf("VOXY_TRANSLUCENT_PAINT_ALL", Boolean.getBoolean("voxy.translucentPaintAll"))
                 .def("TRANSLUCENT");
         if (Boolean.getBoolean("voxy.debugWaterInvisible")) {
             //Draws the water at alpha 0, so the frame shows what is behind it.
