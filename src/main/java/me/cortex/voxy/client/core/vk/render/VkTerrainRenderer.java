@@ -244,6 +244,9 @@ public class VkTerrainRenderer {
                 .defIf("VOXY_DEBUG_OPAQUE_TINT", VoxyDebugPassTint.enabled(VoxyDebugPassTint.Pass.OPAQUE))
                 .defIf("VOXY_DEBUG_LIGHT", DEBUG_LIGHT)
                 .defIf("VOXY_DEBUG_FLUID_MARKER", FLUID_MARKER)
+                //The magenta water probe must paint the water of EVERY pass, or the capture
+                //shows the water of the one pass it covers as stripes with holes between.
+                .defIf("VOXY_DEBUG_WATER_TINT", Boolean.getBoolean("voxy.debugWaterTint"))
                 .build());
         opaque.colorFormat = cf;
         opaque.depthFormat = df;
