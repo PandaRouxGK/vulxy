@@ -710,6 +710,49 @@ water blends over its dark backdrop **less** than vanilla water does at 40 block
 the blend factor the pass uses, or the colour of what is behind it at that LOD level.
 That is the open item.
 
+### The vanilla water at the same distance is the witness, and the water colour matches it
+
+Three colours from the same frame (`pose`, 256 blocks to the horizon), read on the
+pixels the water pass draws (magenta mask) and on the flat vanilla sea under it:
+
+| water | colour |
+| --- | --- |
+| LOD water, drawn (`ref_a`) | (50,68,139) |
+| LOD water, no blend (`noblend`) | (84,105,180) |
+| vanilla water at ~250 blocks (`ref_a`, outside the mask) | (84,104,179) |
+
+So the LOD water's own colour is the vanilla one to the unit: the sprite, the biome
+tint and the baked light are right, and cause 1 (lighting) gives nothing to fix. The
+whole gap comes from the **blend**: vanilla water is dark at 40 blocks (34,48,109) and
+bright at 250 blocks (84,104,179) in the same frame, so vanilla water itself moves by
+50 over that distance. The LOD sheet, which is blended over a dark backdrop, lands at
+(50,68,139): **inside the vanilla spread**, 21,7 from the near water and 34 from the
+vanilla water at its own distance.
+
+That is why nothing was shipped: matching the near water exactly would need the sheet
+to be brighter than vanilla water at the same distance. What the pass does with alpha
+is still not explained: `-Dvoxy.debugWaterAlpha=64` changes nothing, so the translucent
+alpha does not come from the baked sprite alpha. That is the open item.
+
+### The sheet does not draw over vanilla terrain: the number is zero
+
+Masked count of LOD water pixels against what the plain frame shows under them:
+
+| view | LOD water pixels | on terrain | on sky | on water |
+| --- | --- | --- | --- | --- |
+| `pose` | 7 574 | **0** | 0 | 7 574 |
+| `down30` | 15 116 | **0** | 15 (pale water) | 15 101 |
+
+The stencil test (LOD water only where the vanilla depth is FAR) holds, so no LOD water
+pixel is drawn over vanilla terrain. The old "608 pixels of sheet over near water" was
+the contaminated box, not an overlap. In `pose` the LOD band spans rows 318–368 and the
+vanilla water starts at 369, so the two do not even meet; in `down30` the sheet's stair
+edge stops at the island coast and its grid of one-block tiles is the LOD water itself.
+So what Killian sees close up is the **grown edge band** of the quads seen at close
+range (`FLUID_EDGE_EPSILON`, two cells at 256 blocks), not the sheet covering the near
+world. Captures: `captures/voxy/seam_zone_ref_a.png`, `seam_zone_noblend.png`,
+`seam_zone_ref_a_down30.png`.
+
 ### Render distance 5 cannot be set in this client
 
 Every retest asks for a measurement at 5 chunks. `water-test/options.txt` is written with
