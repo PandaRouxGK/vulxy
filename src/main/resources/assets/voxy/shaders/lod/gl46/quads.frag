@@ -325,6 +325,12 @@ void main() {
     outColour = vec4(VOXY_DEBUG_TRANSLUCENT_TINT_RGB, 1.0);
     #endif
 
+    #ifdef VOXY_DEBUG_LIGHT
+    //-Dvoxy.debugLight=true paints the baked light of the quad: the red channel of its
+    //lightmap colour, so black is light 0 and white is full day light.
+    outColour = vec4(vec3(float((interData.y>>24)&0xFFu)/255.0), 1.0);
+    #endif
+
     #if defined(VOXY_DEBUG_OPAQUE_TINT)
     //-Dvoxy.debugPassTint=opaque: the opaque terrain pass, in green.
     outColour = vec4(0.0, 1.0, 0.0, 1.0);

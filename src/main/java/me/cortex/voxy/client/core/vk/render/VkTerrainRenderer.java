@@ -86,6 +86,9 @@ public class VkTerrainRenderer {
     //top face, not a wall) and it opened bright gaps along the far edge of the sheet,
     //because the walls were covering them. Kept as a switch for the next attempt.
     private static final boolean WATER_TOP_ONLY = Boolean.getBoolean("voxy.waterTopOnly");
+    //-Dvoxy.debugLight=true paints the baked light of every terrain quad, so a black
+    //sea bed shows whether its light is 0 or its colour is black.
+    private static final boolean DEBUG_LIGHT = Boolean.getBoolean("voxy.debugLight");
     //Width, in blocks, of the band behind the vanilla border over which the water colour
     //becomes the vanilla water colour. -Dvoxy.waterBand sets it, 64 by default.
     private static final String WATER_BORDER_BAND = System.getProperty("voxy.waterBand", "64");
@@ -239,6 +242,7 @@ public class VkTerrainRenderer {
         opaque.fragGlsl = VkShaderSource.load("voxy:lod/gl46/quads.frag", VkShaderSource.defs().props(this.properties)
                 .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
                 .defIf("VOXY_DEBUG_OPAQUE_TINT", VoxyDebugPassTint.enabled(VoxyDebugPassTint.Pass.OPAQUE))
+                .defIf("VOXY_DEBUG_LIGHT", DEBUG_LIGHT)
                 .defIf("VOXY_DEBUG_FLUID_MARKER", FLUID_MARKER)
                 .build());
         opaque.colorFormat = cf;

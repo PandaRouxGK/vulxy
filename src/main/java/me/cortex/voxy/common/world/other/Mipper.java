@@ -58,7 +58,7 @@ public class Mipper {
         }
 
         if (max != -1) {
-            return switch (max&0b111) {
+            long block = switch (max&0b111) {
                 case 0 -> I000;
                 case 1 -> I001;
                 case 2 -> I010;
@@ -69,6 +69,20 @@ public class Mipper {
                 case 7 -> I111;
                 default -> throw new IllegalStateException("Unexpected value: " + (max&0b111));
             };
+            //The block that wins is the most opaque one in the cell, and its own light is
+            //the light inside the ground: zero, or nearly zero, a few blocks down. The sea
+            //bed is exactly that case, a cell of sand under a cell of water, so the bed of
+            //every LOD ocean came out black. Take the light of the brightest of the eight
+            //cells instead, which is the light of the air or the water above the ground.
+            int skyLight = Math.max(Math.max(Math.max(Mapper.getLightId(I000)&0xF, Mapper.getLightId(I100)&0xF),
+                                             Math.max(Mapper.getLightId(I001)&0xF, Mapper.getLightId(I101)&0xF)),
+                                    Math.max(Math.max(Mapper.getLightId(I010)&0xF, Mapper.getLightId(I110)&0xF),
+                                             Math.max(Mapper.getLightId(I011)&0xF, Mapper.getLightId(I111)&0xF)));
+            int blockLight = Math.max(Math.max(Math.max(Mapper.getLightId(I000)&0xF0, Mapper.getLightId(I100)&0xF0),
+                                               Math.max(Mapper.getLightId(I001)&0xF0, Mapper.getLightId(I101)&0xF0)),
+                                      Math.max(Math.max(Mapper.getLightId(I010)&0xF0, Mapper.getLightId(I110)&0xF0),
+                                               Math.max(Mapper.getLightId(I011)&0xF0, Mapper.getLightId(I111)&0xF0)));
+            return withLight(block, blockLight|skyLight);
         } else {
             int blockLight = (Mapper.getLightId(I000) & 0xF0) + (Mapper.getLightId(I001) & 0xF0) + (Mapper.getLightId(I010) & 0xF0) + (Mapper.getLightId(I011) & 0xF0) +
                     (Mapper.getLightId(I100) & 0xF0) + (Mapper.getLightId(I101) & 0xF0) + (Mapper.getLightId(I110) & 0xF0) + (Mapper.getLightId(I111) & 0xF0);
