@@ -149,6 +149,12 @@ void main() {
     //vec2 uv = vec2(0);
     //Tile is the tile we are in
     vec2 tile;
+    //Water repeats its tile once per block (lod/quad_util.glsl), so its UV runs past
+    //the model tile and starts negative on the grown edge. modf() keeps the sign of
+    //its input and would sample the neighbouring model tile, so water wraps with
+    //fract() instead, and the bounds check below (which belongs to the model tile)
+    //must not clip it.
+    bool isFluidQuad = (interData.w&(1u<<11))!=0u;
     #ifdef USE_NV_BARRY
     #ifdef USE_SINGLE_TRI
     if (gl_BaryCoordNV.x>=0.5||gl_BaryCoordNV.y>=0.5) VOXY_DISCARD_FRAGMENT();
@@ -158,7 +164,13 @@ void main() {
     #endif
     #endif
 
-    vec2 uv2 = modf(uv, tile)*(1.0/(vec2(3.0,2.0)*256.0));
+    vec2 uv2;
+    if (isFluidQuad) {
+        tile = vec2(0);
+        uv2 = (uv-floor(uv))*(1.0/(vec2(3.0,2.0)*256.0));
+    } else {
+        uv2 = modf(uv, tile)*(1.0/(vec2(3.0,2.0)*256.0));
+    }
     vec4 colour;
     vec2 texPos = uv2 + getBaseUV();
 //This is deprecated, TODO: remove the non mip code path

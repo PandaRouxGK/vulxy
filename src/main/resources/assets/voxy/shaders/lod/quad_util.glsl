@@ -1,16 +1,7 @@
 #import <voxy:lod/pos_util.glsl>
 #import <voxy:lod/lighting.glsl>
+#import <voxy:lod/fluid.glsl>
 //Common utility functions for decoding and operating on quads
-
-//How far a water quad grows past its cells, in cell units. The water sheet is not
-//broken by a height step: the dark dashes are small holes inside the sheet, and they
-//are two cells wide at a level boundary, so the growth has to reach that far. Measured
-//with tools/voxywater.py (fixed cameras, settled LOD), dark pixels in the far water:
-//0.25 -> 109 at eye level and 80 from above, 0.5 -> 86 and 5, 1.0 -> 41 and 2,
-//2.0 -> 2 and 0. The price is that two water quads blend twice on the overlap band:
-//the far water reads 4/255 darker in red and no shift is visible in the captures.
-//The growth is also applied to the texture, so the tile keeps its one cell.
-#define FLUID_EDGE_EPSILON 2.0
 
 vec3 swizzelDataAxis(uint axis, vec3 data) {
     return mix(mix(data.zxy,data.xzy,bvec3(axis==0)),data,bvec3(axis==1));
@@ -139,16 +130,20 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
     uint faceData = model.faceData[face];
     bool isFluid = modelIsFluid(model);
     //The span baked by the mesher is the real size of the surface: a fluid quad
-    //that merged 8x4 cells must still be DRAWN as 8x4 cells. Only its texture
-    //stays on one cell, because the fluid baker crops the water tile to a single
-    //cell. Using the one-cell size for the geometry as well left a water sheet
-    //as a single-cell square per merged quad, which is the sea of holes.
+    //that merged 8x4 cells must still be DRAWN as 8x4 cells. Its texture repeats
+    //inside the model tile instead of being stretched over the span (see the UV
+    //block below), so the flags carry the same cell span as any merged quad.
     ivec2 quadSize = extractSize(rawQuad);
-    ivec2 textureQuadSize = isFluid ? ivec2(1) : quadSize;
+    ivec2 textureQuadSize = quadSize;
 
     if (generateAttributes) {
         quad.attributeData.x = makeQuadFlags(faceData, modelId, textureQuadSize, model, face);
         quad.attributeData.yzw = makeRemainingAttributes(model, rawQuad, lodLevel, face);
+        //Water needs the fragment to know two things the flags word has no room for:
+        //that the quad repeats its tile and which LOD level it is on (bit 11 is the
+        //marker, bits 13-15 the shift). Bit 11 and those bits are free on a
+        //translucent model, and the low byte stays 0 so the alpha addin is untouched.
+        quad.attributeData.w |= isFluid ? ((1u<<11)|(lodLevel<<13)) : 0u;
         #ifdef VOXY_DEBUG_FLUID_MARKER
         //Bit 7 of the flags word is unused: carry the emission-time fluid marker
         //to the fragment shader, which paints those quads green.
@@ -163,12 +158,12 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
     //geometry itself uses exact cell boundaries; its top vertices are adjusted
     //to the four neighbour-derived heights in getQuadCornerPos.
     if (isFluid) {
-        //Every water cell is its own quad, so two of them meet on a shared edge.
-        //Rounding on that edge, and the height step between two LOD levels, leave a
-        //sub-pixel crack that shows the dark water wall or the sea bed as a thin
-        //line. Grow each water quad by a hair on its four sides; neighbours then
-        //overlap instead of touching, and the crack has nothing to show through.
-        //The same hair is used for the texture, so the tile still lines up.
+        //Two water quads meet on a shared edge. Rounding on that edge, and the height
+        //step between two LOD levels, leave a sub-pixel crack that shows the dark
+        //water wall or the sea bed as a thin line. Grow each water quad by a hair on
+        //its four sides; neighbours then overlap instead of touching, and the crack
+        //has nothing to show through. The fragment shader fades the alpha over this
+        //band, so the overlap neither blends twice nor ends in a hard edge.
         geometryFaceSize = vec4(-FLUID_EDGE_EPSILON, 1.0 + 2.0*FLUID_EDGE_EPSILON,
                                 -FLUID_EDGE_EPSILON, 1.0 + 2.0*FLUID_EDGE_EPSILON);
     }
@@ -192,6 +187,14 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
     quad.uvSizeAddin = textureFaceSize.yw + textureQuadSize - 1;
     #endif
     quad.uvCorner = textureFaceSize.xz;
+    if (isFluid) {
+        //Vanilla water repeats its tile once per block at every distance, so the UV
+        //advances one tile per 2^lodLevel blocks and starts where the grown geometry
+        //starts. The tile is then the size of one water cell, never stretched over the
+        //merged span, and lod/gl46/quads.frag wraps it with fract().
+        quad.uvCorner = textureFaceSize.xz - vec2(FLUID_EDGE_EPSILON*lodScale);
+        quad.uvSizeAddin = (vec2(quadSize) + vec2(2.0*FLUID_EDGE_EPSILON))*lodScale;
+    }
     quad.face = face;
     quad.fluidCornerHeights = isFluid ? extractFluidCornerHeights(rawQuad) : uint(-1);
 }
