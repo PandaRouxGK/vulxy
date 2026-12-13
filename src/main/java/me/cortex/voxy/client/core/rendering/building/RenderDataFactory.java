@@ -56,6 +56,9 @@ public class RenderDataFactory {
     //Each axis gets a max quad count of 2^16 (65536 quads) since that is the max the basic geometry manager can handle
     private final MemoryBuffer quadBuffer = new MemoryBuffer(8*(8*(1<<16)));//6 faces + dual direction + translucents
     private final long quadBufferPtr = this.quadBuffer.address;
+    private static final boolean DEBUG_QUAD_COUNTS = Boolean.getBoolean("voxy.debugQuadCounts");
+    private static final java.util.concurrent.atomic.AtomicInteger DEBUG_QUAD_LINES =
+            new java.util.concurrent.atomic.AtomicInteger();
     private final int[] quadCounters = new int[8];
 
 
@@ -1890,6 +1893,16 @@ public class RenderDataFactory {
         //We only care if we have quads
         if (this.occupancy != null && section.lvl == 0 /*only generate occupancy for lowest lod level*/ && this.quadCount != 0 && (flags&1) != 0) {
             this.buildOccupancy();
+        }
+
+        //-Dvoxy.debugQuadCounts=true: the two counts the translucent gate in cmdgen reads,
+        //for sections that carry fluid. One line per section, capped.
+        if (DEBUG_QUAD_COUNTS && (this.quadCounters[0] != 0 || this.quadCounters[1] != 0)
+                && DEBUG_QUAD_LINES.getAndIncrement() < 40) {
+            Logger.info("Voxy quadcounts: lvl=" + section.lvl + " pos=" + WorldEngine.pprintPos(section.key)
+                    + " translucent(counts.x&0xFFFF)=" + this.quadCounters[0]
+                    + " doubleSided(counts.x>>16)=" + this.quadCounters[1]
+                    + " total=" + this.quadCount);
         }
 
         if (Boolean.getBoolean("voxy.debugFluid") && this.quadCounters[0] != 0 && DEBUG_FLUID_SECTIONS.getAndIncrement() < 6) {
