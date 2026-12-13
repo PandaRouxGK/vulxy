@@ -236,17 +236,11 @@ void main() {
     }
     #endif
 
-    //Water is translucent, and translucency needs depth: drawn at its own alpha it
-    //shows whatever stands behind it, which at LOD range is dark geometry that is not
-    //a sea bed, so the sheet reads as a dark band with a grid of one-block tiles.
-    //Drawn at alpha 1 it reads clean but the shallows and the relief under the surface
-    //are gone. This shader is handed no LOD bed depth, so the only real relief it can
-    //read is the vanilla depth it already samples to decide whether the vanilla world
-    //covers this pixel: with a real surface behind, the ratio of the two depths is the
-    //share of the view distance the water column fills. A shallow shore fills a small
-    //share and stays translucent, deep water fills it and reads close to solid, and
-    //where vanilla drew nothing there is nothing to see through, so the water keeps its
-    //own colour (alpha 1), which is what removed the dark band and its grid.
+    //Water is translucent, and translucency is only pleasant while the sea bed under it
+    //reads as a bed: drawn at the sprite alpha alone the sheet turns into a dark band
+    //with a grid of one-block tiles over it, drawn at alpha 1 it loses the depth and the
+    //relief. The alpha therefore has a floor, and it rises to 1 over the band that meets
+    //the vanilla water, where the two colours must match to hide the seam.
     //Lava is not touched: it is an opaque model, so it goes to the terrain pass and
     //never reaches this one. The tint test is a second guard on this path: water
     //carries a biome tint (interData.z) and an untinted fluid carries 0. The patched
@@ -264,6 +258,14 @@ void main() {
         //of one-block tiles over it. At WATER_MIN_ALPHA the sheet still lets the depth
         //and the relief under the surface read, and it stays clear of that band.
         colour.a = clamp(max(colour.a, WATER_MIN_ALPHA_VALUE), 0.0, 1.0);
+        //The vanilla water stops at the render distance and the LOD water starts there,
+        //so the two meet in a line. Vanilla water at that distance reads as its own
+        //colour, and this sheet's own colour is the same to the unit: draw it at alpha 1
+        //over the first 64 blocks behind the border, then go back to the translucent
+        //alpha. The two waters then meet at the same colour instead of one line.
+        //gl_FragCoord.w is 1/w_clip, so its inverse is the distance along the view axis.
+        float viewDistance = 1.0/max(gl_FragCoord.w, 1e-6);
+        colour.a = mix(colour.a, 1.0, 1.0 - smoothstep(256.0, 320.0, viewDistance));
     }
     #endif
 
