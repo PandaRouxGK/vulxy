@@ -553,7 +553,11 @@ public class VkTerrainRenderer {
                         .ssbo(5, this.distanceCountBuffer)
                         .push(cmd);
             }
-            vkCmdDispatchIndirect(cmd, viewport.drawCountCallBuffer.buffer, 0);
+            //The sort reads the list cmdgen wrote this frame, so its launch must cover
+            //every possible translucent command. The culling dispatch at offset 0 of
+            //drawCountCallBuffer is 6*2*3 groups and says nothing about this list; the
+            //shader itself stops at translucentDrawCount.
+            vkCmdDispatch(cmd, (VkViewport.TRANSLUCENT_DRAW_COUNT + 127) / 128, 1, 1);
             //No trailing barrier here: the translucent commands written into
             // drawCallBuffer are read by renderTranslucent's renderTerrain, which
             // issues its own COMPUTE|TRANSFER -> DRAW_INDIRECT|VERTEX|FRAGMENT
