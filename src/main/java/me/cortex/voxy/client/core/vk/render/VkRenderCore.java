@@ -266,10 +266,20 @@ public class VkRenderCore {
 
             var viewport = this.viewportSelector.getViewport();
             var voxyProjection = VoxyRenderSystem.computeProjectionMat(this.properties, matrices.projection());
+            //Vanilla fog ends at Minecraft's render distance, 256 blocks by default. Voxy draws
+            //far past that, so everything beyond 256 blocks was fogged to the sky colour and the
+            //LOD sea read as missing: the magenta probe showed nothing past 217 blocks while the
+            //sections were there. Stretch the fog to Voxy's own distance.
+            float fogScale = 1.0f;
+            if (crs.fogData != null) {
+                float mcDist = Minecraft.getInstance().options.getEffectiveRenderDistance() * 16.0f;
+                float voxyDist = VoxyConfig.CONFIG.sectionRenderDistance * 32.0f;
+                if (mcDist > 1.0f && voxyDist > mcDist) fogScale = voxyDist / mcDist;
+            }
             var fog = crs.fogData == null ? null : new FogParameters(
                     crs.fogData.color.x, crs.fogData.color.y, crs.fogData.color.z, crs.fogData.color.w,
-                    crs.fogData.environmentalStart, crs.fogData.environmentalEnd,
-                    crs.fogData.renderDistanceStart, crs.fogData.renderDistanceEnd);
+                    crs.fogData.environmentalStart * fogScale, crs.fogData.environmentalEnd * fogScale,
+                    crs.fogData.renderDistanceStart * fogScale, crs.fogData.renderDistanceEnd * fogScale);
             viewport.setVanillaProjection(matrices.projection())
                     .setProjection(voxyProjection, VoxyRenderSystem.getNearPlane(), 16 * 3000)
                     .setModelView(matrices.modelView())//setModelView copies into the viewport's own matrix
