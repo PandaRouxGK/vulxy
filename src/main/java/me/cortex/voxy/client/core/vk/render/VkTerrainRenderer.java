@@ -295,6 +295,7 @@ public class VkTerrainRenderer {
         if (Boolean.getBoolean("voxy.debugWaterFace")) {
             //Paints the water surface green and every other water face red.
             translucentDefs.def("VOXY_DEBUG_WATER_FACE");
+            Logger.info("Voxy debug: translucent pass paints the water face");
         }
         //The water shader reads these two, and the log says which values it got: a
         //switch that is set but never read is worse than no switch.
@@ -324,6 +325,8 @@ public class VkTerrainRenderer {
                     .def("VOXY_DEBUG_TRANSLUCENT_TINT_RGB",
                             translucentTint[0] + ".0, " + translucentTint[1] + ".0, "
                                     + translucentTint[2] + ".0");
+            Logger.info("Voxy debug: translucent pass tinted " + translucentTint[0] + ","
+                    + translucentTint[1] + "," + translucentTint[2]);
             if (!debugTintLogged) {
                 debugTintLogged = true;
                 Logger.info("Voxy debug: translucent pass painted " + translucentTint[0] + ","
