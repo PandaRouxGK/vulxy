@@ -753,6 +753,9 @@ public class VkTerrainRenderer {
         //pipeline apart from empty geometry.
         var passPipeline = Boolean.getBoolean("voxy.directDrawOpaque") ? this.terrainOpaque : this.terrainTranslucent;
         this.renderTerrain(viewport, viewport.colour, passPipeline, TRANSLUCENT_OFFSET * 5L * 4, 4 * 4, maxDraw, false);
+        //Last write to the colour image before the compositor copies it to the screen: if the flat
+        //water shows up from here, an earlier pass (the temporal one) was erasing it.
+        this.renderFlatWater(viewport);
         if (countWater) {
             //The copy is queued right after the draw and before next frame's zeroing, so
             //the value read is this frame's count even if the callback lands later.
