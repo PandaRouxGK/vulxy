@@ -292,6 +292,22 @@ public class VkTerrainRenderer {
             //Draws the water at alpha 0, so the frame shows what is behind it.
             translucentDefs.def("VOXY_DEBUG_WATER_INVISIBLE");
         }
+        if (Boolean.getBoolean("voxy.debugNoChunkBound")) {
+            //Skips the vanilla chunk-bound discard, in every pass.
+            translucentDefs.def("VOXY_DEBUG_NO_CHUNK_BOUND");
+            Logger.info("Voxy debug: chunk-bound discard off");
+        }
+        //Water is not discarded by the vanilla chunk bounds. Those bounds hold the depth of
+        //the vanilla chunks, and at a grazing angle the box of the vanilla sea covers
+        //everything behind it up to the horizon: the LOD water between the edge of the
+        //vanilla zone and the horizon was thrown away, which is why only scattered patches
+        //survived. The island and the near terrain still hide the LOD behind them through
+        //the stencil mask, not through this test. -Dvoxy.waterKeepBound puts the old test
+        //back for comparison.
+        if (!Boolean.getBoolean("voxy.waterKeepBound")) {
+            translucentDefs.def("VOXY_WATER_SKIP_BOUND");
+            Logger.info("Voxy water: the chunk-bound discard is off for water");
+        }
         if (Boolean.getBoolean("voxy.debugWaterTint")) {
             //Paints every fluid quad magenta, whichever pass draws it.
             translucentDefs.def("VOXY_DEBUG_WATER_TINT");
@@ -358,7 +374,12 @@ public class VkTerrainRenderer {
         translucent.colorFormat = cf;
         translucent.depthFormat = df;
         translucent.stencilFormat = df;
-        translucent.depthTest = !DEBUG_WATER_NO_CULL;
+        //One switch per test, so a probe can name the guilty one instead of guessing:
+        //-Dvoxy.debugNoDepthTest drops the depth test, -Dvoxy.debugNoStencil drops the
+        //stencil test, and -Dvoxy.debugWaterNoCull drops both.
+        final boolean noDepth = DEBUG_WATER_NO_CULL || Boolean.getBoolean("voxy.debugNoDepthTest");
+        final boolean noStencil = DEBUG_WATER_NO_CULL || Boolean.getBoolean("voxy.debugNoStencil");
+        translucent.depthTest = !noDepth;
         translucent.depthWrite = !DEBUG_WATER_NO_CULL;
         translucent.depthCompare = VkCmd.closerEqual(this.properties);
         //-Dvoxy.debugWaterNoBlend=true draws the translucent pass with blending
@@ -368,7 +389,11 @@ public class VkTerrainRenderer {
         if (DEBUG_WATER_NO_BLEND) {
             me.cortex.voxy.common.Logger.info("Voxy debug: translucent pass drawn without blending");
         }
-        translucent.stencilTestEqual1 = !DEBUG_WATER_NO_CULL;
+        translucent.stencilTestEqual1 = !noStencil;
+        if (noDepth || noStencil) {
+            me.cortex.voxy.common.Logger.info("Voxy debug: translucent pass noDepth=" + noDepth
+                    + " noStencil=" + noStencil);
+        }
         translucent.bindings = bindings;
         this.terrainTranslucent = new VkShaderPipeline(this.ctx, translucent);
         //Only claim the pass is painted when the define really is in the shader.

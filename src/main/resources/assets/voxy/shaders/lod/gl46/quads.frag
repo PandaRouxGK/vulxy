@@ -234,9 +234,15 @@ void main() {
     //The minimum bounding texture holds the depth of the vanilla world behind this
     //pixel (it is FAR where vanilla drew nothing). The water below reads it too.
     //Check the minimum bounding texture and ensure we are greater than it
+    #ifndef VOXY_DEBUG_NO_CHUNK_BOUND
+    //-Dvoxy.debugNoChunkBound=true: this test is skipped, so the frame shows which
+    //fragments the vanilla chunk bounds throw away. Never on by default.
+    #if !(defined(TRANSLUCENT) && defined(VOXY_WATER_SKIP_BOUND))
     if (DEPTH_SCALAR_COMPARE(gl_FragCoord.z, texelFetch(depthTex, ivec2(gl_FragCoord.xy), 0).r)) {
         VOXY_DISCARD_FRAGMENT();
     }
+    #endif
+    #endif
 
 
     //Also, small quad is really fking over the mipping level somehow
