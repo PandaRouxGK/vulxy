@@ -1923,7 +1923,7 @@ public class RenderDataFactory {
         //Data brick of the flat ocean pass: a cooked LOD section that carries water records
         //its four 16x16 flat quads at sea level. Nothing draws them yet.
         if (FlatWaterQuads.enabled() && section.lvl >= 1 && this.fluidQuadsThisSection > 0) {
-            FlatWaterQuads.section(section.key, section.lvl);
+            FlatWaterQuads.section(section.x, section.z, section.lvl);
         }
 
         if (Boolean.getBoolean("voxy.debugFluid") && this.quadCounters[0] != 0 && DEBUG_FLUID_SECTIONS.getAndIncrement() < 6) {
