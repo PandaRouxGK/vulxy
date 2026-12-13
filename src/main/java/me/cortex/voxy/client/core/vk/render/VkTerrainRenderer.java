@@ -78,6 +78,9 @@ public class VkTerrainRenderer {
     private VkShaderPipeline terrainTranslucent;
     private int pipelineColorFormat = -1, pipelineDepthFormat = -1;
     private static final boolean DEBUG_WATER_NO_BLEND = Boolean.getBoolean("voxy.debugWaterNoBlend");
+    //-Dvoxy.waterTopOnly=true draws only the water surface, so a water side face the
+    //mesher emitted in open water cannot show as a vertical rectangle.
+    private static final boolean DEBUG_WATER_TOP_ONLY = Boolean.getBoolean("voxy.waterTopOnly");
     //-Dvoxy.debugWaterNoCull=true draws the translucent pass with no depth test, no
     //stencil test and no depth write, and the shader paints a marked quad before
     //every discard. With -Dvoxy.debugFluidMarker=true the frame then shows the water
@@ -273,6 +276,13 @@ public class VkTerrainRenderer {
                 .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
                 .defIf("VOXY_DEBUG_FLUID_MARKER", FLUID_MARKER)
                 .def("TRANSLUCENT");
+        if (DEBUG_WATER_TOP_ONLY) {
+            //-Dvoxy.waterTopOnly=true drops the water side faces of the translucent
+            //pass, so a wall the mesher emitted far from any bank cannot stand in the
+            //sea as a vertical rectangle.
+            translucentDefs.def("VOXY_WATER_TOP_ONLY");
+            Logger.info("Voxy debug: LOD water drawn with top faces only");
+        }
         if (DEBUG_WATER_NO_CULL) {
             translucentDefs.def("VOXY_DEBUG_NO_CULL");
             if (!debugNoCullLogged) {

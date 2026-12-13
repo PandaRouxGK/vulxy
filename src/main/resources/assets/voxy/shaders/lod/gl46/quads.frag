@@ -251,6 +251,15 @@ void main() {
     #else
     bool isWater = isFluidQuad && interData.z != 0u;
     #endif
+    #ifdef VOXY_WATER_TOP_ONLY
+    //Only the surface of the water is drawn at LOD range. A water side face there is a
+    //wall standing in the sea, and the mesher can emit one far from any bank: it shows
+    //as a vertical rectangle in open water. The surface always covers the water column,
+    //so dropping the walls loses no surface.
+    if (isFluidQuad && ((interData.x>>4)&7u) != 1u) {
+        VOXY_DISCARD_FRAGMENT();
+    }
+    #endif
     if (isWater) {
         //The water keeps the sprite's own alpha, which is what vanilla water uses, but
         //it is never allowed to fall below WATER_MIN_ALPHA: under it the dark sea bed
@@ -258,14 +267,6 @@ void main() {
         //of one-block tiles over it. At WATER_MIN_ALPHA the sheet still lets the depth
         //and the relief under the surface read, and it stays clear of that band.
         colour.a = clamp(max(colour.a, WATER_MIN_ALPHA_VALUE), 0.0, 1.0);
-        //The vanilla water stops at the render distance and the LOD water starts there,
-        //so the two meet in a line. Vanilla water at that distance reads as its own
-        //colour, and this sheet's own colour is the same to the unit: draw it at alpha 1
-        //over the first 64 blocks behind the border, then go back to the translucent
-        //alpha. The two waters then meet at the same colour instead of one line.
-        //gl_FragCoord.w is 1/w_clip, so its inverse is the distance along the view axis.
-        float viewDistance = 1.0/max(gl_FragCoord.w, 1e-6);
-        colour.a = mix(colour.a, 1.0, 1.0 - smoothstep(256.0, 320.0, viewDistance));
     }
     #endif
 
