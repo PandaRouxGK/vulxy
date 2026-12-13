@@ -77,14 +77,14 @@ layout(location = 0) out vec4 outColour;
 #define WATER_LINE_ALPHA 0.92f
 #endif
 #ifndef WATER_SEE_ALPHA
-#define WATER_SEE_ALPHA 0.68f
+#define WATER_SEE_ALPHA 0.55f
 #endif
 #ifndef WATER_DEEP_ALPHA
 #define WATER_DEEP_ALPHA 0.95f
 #endif
 //Distance in blocks over which the water thickens back to blue.
 #ifndef WATER_ABSORB_LENGTH
-#define WATER_ABSORB_LENGTH 700.0f
+#define WATER_ABSORB_LENGTH 900.0f
 #endif
 #define WATER_MIN_ALPHA_VALUE 0.90f
 

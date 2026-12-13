@@ -38,7 +38,9 @@ CAPTURES = os.path.join(ROOT, "captures")
 
 #Fixed camera. These are the only two views the script measures.
 POSE = ("53.894 99.59598 708.445 180 -10", "pose")
-DOWN = ("53.894 250 708.445 180 30", "down30")
+#Below the vanilla cloud layer (y=192), so the clouds cannot stand between the eye
+#and the sea: from y=250 the whole cloud deck covered the water and hid it.
+DOWN = ("53.894 140 708.445 180 30", "down30")
 #Counting regions: x0, x1, y0, y1. Left of the HUD, inside the far water sheet.
 REGIONS = {
     "pose": (600, 850, 320, 400),
