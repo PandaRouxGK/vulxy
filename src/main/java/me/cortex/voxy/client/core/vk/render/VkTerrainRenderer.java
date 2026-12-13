@@ -669,7 +669,10 @@ public class VkTerrainRenderer {
             this.ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
         }
-        this.renderTerrain(viewport, viewport.colourSSAO, this.terrainTranslucent, TRANSLUCENT_OFFSET * 5L * 4, 4 * 4, maxDraw, false);
+        //The translucent pass used to write viewport.colourSSAO, which nothing composites back
+        //to the screen: everything it drew was invisible. It draws into the colour target the
+        //opaque pass already filled, with the depth test kept and depth writes off.
+        this.renderTerrain(viewport, viewport.colour, this.terrainTranslucent, TRANSLUCENT_OFFSET * 5L * 4, 4 * 4, maxDraw, false);
         if (countWater) {
             //The copy is queued right after the draw and before next frame's zeroing, so
             //the value read is this frame's count even if the callback lands later.

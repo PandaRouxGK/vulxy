@@ -163,6 +163,12 @@ vec4 computeColour(vec2 texturePos, vec4 colour) {
 
 
 void main() {
+#ifdef VOXY_TRANSLUCENT_PAINT_ALL
+    //Test only: paint before every discard, so this says whether any fragment of the
+    //pass exists at all.
+    outColour = vec4(1.0, 0.0, 1.0, 1.0);
+    return;
+#endif
     #ifdef VOXY_VULKAN_SAMPLE_MASK_DISCARD
     gl_SampleMask[0] = 1;
     #endif
@@ -274,12 +280,6 @@ void main() {
         return;
     }
     #endif
-
-#ifdef VOXY_TRANSLUCENT_PAINT_ALL
-    //Test only: every fragment that reaches this point of the translucent pass comes out
-    //flat opaque magenta, water, glass and leaves alike.
-    colour = vec4(1.0f, 0.0f, 1.0f, 1.0f);
-#endif
 
     //Water is translucent, and translucency is only pleasant while the sea bed under it
     //reads as a bed: drawn at the sprite alpha alone the sheet turns into a dark band
