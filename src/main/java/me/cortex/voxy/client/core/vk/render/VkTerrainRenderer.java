@@ -213,7 +213,9 @@ public class VkTerrainRenderer {
         //made vkUpdateDescriptorSets write into a layout with no bindings and the Intel driver
         //took the process down with SIGSEGV.
         flatDesc.bindings = java.util.List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1));
-        flatDesc.depthTest = true;
+        //Test A: no depth test at all, to tell a depth reject from a transform error.
+        //-Dvoxy.flatWaterDepth=false brings the test back.
+        flatDesc.depthTest = Boolean.parseBoolean(System.getProperty("voxy.flatWaterDepth", "false"));
         flatDesc.depthWrite = false;
         flatDesc.depthCompare = org.lwjgl.vulkan.VK10.VK_COMPARE_OP_LESS_OR_EQUAL;
         flatDesc.blend = false;
