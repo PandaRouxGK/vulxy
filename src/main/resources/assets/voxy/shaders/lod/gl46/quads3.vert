@@ -93,6 +93,14 @@ void main() {
 
     viewDistance = getQuadCornerPos(quad, cornerId).w;
 
+#ifdef VOXY_WATER_SCALE_100
+    //Test only: a far quad is drawn a hundred times bigger about the camera, so a quad
+    //that sits off-frame becomes impossible to miss.
+    if (viewDistance > 256.0) {
+        gl_Position.xy *= 100.0;
+    }
+#endif
+
 #ifdef VOXY_WATER_FORCE_CENTER
     //Test only: a quad farther than 256 blocks ignores its position and lands as a fixed
     //square at the centre of the screen. If magenta appears there, these vertices run.

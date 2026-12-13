@@ -241,6 +241,7 @@ public class VkTerrainRenderer {
                 .defIf("VOXY_DEBUG_FLUID_MARKER", FLUID_MARKER)
                 //-Dvoxy.waterForceCenter=true: far quads land as a fixed square at the centre.
                 .defIf("VOXY_WATER_FORCE_CENTER", Boolean.getBoolean("voxy.waterForceCenter"))
+                .defIf("VOXY_WATER_SCALE_100", Boolean.getBoolean("voxy.waterScale100"))
                 .def("NO_SHADE_FACE_TINT", cardinalLight.up())
                 .def("UP_FACE_TINT", cardinalLight.up())
                 .def("DOWN_FACE_TINT", cardinalLight.down())
@@ -277,6 +278,12 @@ public class VkTerrainRenderer {
         opaque.blend = false;
         opaque.stencilTestEqual1 = true;//only render where vanilla terrain is absent
         opaque.bindings = bindings;
+        //-Dvoxy.opaqueNoDepth=true: the opaque pass draws with no depth test and no depth
+        //write, so a depth reject cannot hide a quad that is really there.
+        if (Boolean.getBoolean("voxy.opaqueNoDepth")) {
+            opaque.depthTest = false;
+            opaque.depthWrite = false;
+        }
         this.terrainOpaque = new VkShaderPipeline(this.ctx, opaque);
         VoxyDebugPassTint.painted(VoxyDebugPassTint.Pass.OPAQUE);
 
@@ -390,8 +397,10 @@ public class VkTerrainRenderer {
                 .defIf("VOXY_DEBUG_FLUID_QUAD_COUNT", FLUID_MARKER && VoxyDebugFluidStats.enabled())
                 //-Dvoxy.waterForceCenter=true: far quads land as a fixed square at the centre.
                 .defIf("VOXY_WATER_FORCE_CENTER", Boolean.getBoolean("voxy.waterForceCenter"))
+                .defIf("VOXY_WATER_SCALE_100", Boolean.getBoolean("voxy.waterScale100"))
                 //-Dvoxy.waterForceCenter=true: far quads land as a fixed square at the centre.
                 .defIf("VOXY_WATER_FORCE_CENTER", Boolean.getBoolean("voxy.waterForceCenter"))
+                .defIf("VOXY_WATER_SCALE_100", Boolean.getBoolean("voxy.waterScale100"))
                 .def("NO_SHADE_FACE_TINT", cardinalLight.up())
                 .def("UP_FACE_TINT", cardinalLight.up())
                 .def("DOWN_FACE_TINT", cardinalLight.down())
