@@ -16,6 +16,11 @@ import sys
 
 from PIL import Image
 
+#Label of the capture taken with -Dvoxy.debugPassTint=translucent: the LOD water
+#is magenta there, so it gives the exact pixels the LOD sheet draws. Without it
+#the sheet box also holds vanilla water near the render distance.
+MASK = "r5tint"
+
 BASE = "captures/voxy/"
 #x0, x1, y0, y1. Fixed, so two sessions are comparable.
 SHEET = {"pose": (600, 850, 340, 400), "down30": (350, 800, 400, 470)}
@@ -64,6 +69,26 @@ def report(label):
     return out
 
 
+def lod_water(label, view="pose"):
+    """Mean colour of the pixels the LOD water pass itself draws.
+
+    The mask comes from a capture taken with the translucent pass tinted magenta,
+    which marks exactly those pixels. Same camera, so it applies to every label.
+    """
+    mask = pixels(MASK, view)
+    pts = [(x, y) for y in range(300, 470, 2) for x in range(560, 850, 2)
+           if mask[x, y][0] > 120 and mask[x, y][2] > 120 and mask[x, y][1] < 90]
+    px = pixels(label, view)
+    total = [0, 0, 0]
+    for x, y in pts:
+        for i in range(3):
+            total[i] += px[x, y][i]
+    mean_lod = [v / len(pts) for v in total]
+    mean_near = mean(px, NEAR[view])
+    gap = sum(abs(mean_lod[i] - mean_near[i]) for i in range(3)) / 3.0
+    return len(pts), [round(v) for v in mean_lod], [round(v) for v in mean_near], round(gap, 1)
+
+
 def main():
     labels = sys.argv[1:]
     if not labels:
@@ -74,6 +99,9 @@ def main():
             print(f"{label:10s} {view:7s} gap {v['gap']:5.1f} step {v['max_row_step']:4.1f} "
                   f"dark {v['dark']:4d} pale_over_near {v['pale_over_near']:4d} "
                   f"sheet {v['sheet']} near {v['near']}")
+    for label in labels:
+        n, lod, near, gap = lod_water(label)
+        print(f"{label:10s} lod-water  {lod} near {near} gap {gap:5.1f} over {n} masked pixels")
 
 
 if __name__ == "__main__":

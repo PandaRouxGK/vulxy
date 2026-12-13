@@ -673,6 +673,43 @@ water sprite at 256 blocks (the LOD sheet is flat, the near water is not), and w
 behind the surface at a high LOD level, where the water column has no bed under it, so the
 sheet blends over the sky instead of over the dark sea bed.
 
+### The 41.2 gap was measuring vanilla water, not the LOD sheet
+
+The sheet box used until now starts at y 340 and holds **vanilla** water out to the
+render distance (16 chunks = 256 blocks), with the LOD sheet only in its top rows. The
+tint capture `-Dvoxy.debugPassTint=translucent` marks exactly the pixels the LOD water
+pass draws (magenta), so the two can be separated: `tools/waterseam.py` now takes that
+capture as a mask and prints the LOD water colour on those pixels only.
+
+| run (same build) | LOD water | near water | gap | old sheet-box gap |
+| --- | --- | --- | --- | --- |
+| `ref_a` | (50,68,139) | (34,48,109) | **21.8** | 41.2 |
+| `ref_b` | (50,68,139) | (34,48,109) | **21.7** | 41.2 |
+| `ref_c` | (50,68,139) | (35,48,109) | **21.6** | 41.2 |
+
+So the real reference to beat is **21.7**, not 41.2, over 1 598 masked pixels.
+
+### Cause 1, the mip level: measured, no gain, thrown away
+
+Water sampled the atlas with `textureGrad` over the whole merged span, so at 256 blocks
+the sprite collapsed to its lowest mip. Sampling the finest mip for water
+(`textureLod(..., 0.0)`, water only, in `quads.frag`) gives a gap of **21.1** against
+21.7, which is 3% and inside what one launch can tell. The change was reverted.
+
+### Cause 2, what sits behind the surface: the sky is not it
+
+`-Dvoxy.debugWaterNoBlend=true` draws the translucent pass without blending, so the same
+pixels show the raw water colour: **(84,105,180)** blended against **(50,68,139)** drawn.
+The water is therefore **darker** than its own colour because something dark is already
+behind it: it is not blending with the sky. Emitting a water bottom quad would fix a
+problem that does not exist, so nothing was emitted and no depth was invented.
+
+`-Dvoxy.debugWaterAlpha=64` (forces the baked fluid alpha) leaves the sheet at 21.6, so
+the baked sprite alpha is not the lever either. What is left to explain is why the LOD
+water blends over its dark backdrop **less** than vanilla water does at 40 blocks: either
+the blend factor the pass uses, or the colour of what is behind it at that LOD level.
+That is the open item.
+
 ### Render distance 5 cannot be set in this client
 
 Every retest asks for a measurement at 5 chunks. `water-test/options.txt` is written with
