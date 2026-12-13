@@ -618,6 +618,8 @@ public class VkTerrainRenderer {
      * a transient under-estimate during fast camera motion only drops a few LOD draws
      * for a frame or two, never reads stale geometry.
      */
+    private static final boolean DEBUG_DIRECT_DRAW = Boolean.getBoolean("voxy.directDrawTest");
+
     private int fixedCountBudget(int lastKnownCount, int headroom, int cap) {
         if (this.ctx.vk().hasDrawIndirectCount) return cap;
         if (!this.hasAnyReadback) return 0;//first frame: no draw calls generated yet
@@ -710,7 +712,11 @@ public class VkTerrainRenderer {
                     .push(cmd);
         }
         vkCmdBindIndexBuffer(cmd, this.indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT16);
-        if (this.ctx.vk().hasDrawIndirectCount) {
+        //-Dvoxy.directDrawTest=true: the translucent pass issues one plain draw of six
+        //indices, so the indirect mechanism cannot be the reason nothing appears.
+        if (DEBUG_DIRECT_DRAW && pipeline == this.terrainTranslucent) {
+            org.lwjgl.vulkan.VK10.vkCmdDrawIndexed(cmd, 6, 6, 0, 0, 0);
+        } else if (this.ctx.vk().hasDrawIndirectCount) {
             //Tight-count path: the GPU reads the actual draw count from the count
             // buffer each frame. Requires the drawIndirectCount Vulkan 1.2 feature
             // to be enabled on the device — desktop Vulkan (NVIDIA/AMD/Intel) enables
