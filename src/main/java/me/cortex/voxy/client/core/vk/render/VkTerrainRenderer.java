@@ -255,6 +255,8 @@ public class VkTerrainRenderer {
         opaque.fragGlsl = VkShaderSource.load("voxy:lod/gl46/quads.frag", VkShaderSource.defs().props(this.properties)
                 .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
                 .defIf("VOXY_DEBUG_OPAQUE_TINT", VoxyDebugPassTint.enabled(VoxyDebugPassTint.Pass.OPAQUE))
+                //Same magenta test on the opaque pipeline, so one draw can compare the two.
+                .defIf("VOXY_TRANSLUCENT_PAINT_ALL", Boolean.getBoolean("voxy.translucentPaintAll"))
                 .defIf("VOXY_DEBUG_LIGHT", DEBUG_LIGHT)
                 .defIf("VOXY_DEBUG_FLUID_MARKER", FLUID_MARKER)
                 //The magenta water probe must paint the water of EVERY pass, or the capture
@@ -674,7 +676,10 @@ public class VkTerrainRenderer {
         //The translucent pass used to write viewport.colourSSAO, which nothing composites back
         //to the screen: everything it drew was invisible. It draws into the colour target the
         //opaque pass already filled, with the depth test kept and depth writes off.
-        this.renderTerrain(viewport, viewport.colour, this.terrainTranslucent, TRANSLUCENT_OFFSET * 5L * 4, 4 * 4, maxDraw, false);
+        //-Dvoxy.directDrawOpaque=true: same six indices, opaque pipeline, to tell a broken
+        //pipeline apart from empty geometry.
+        var passPipeline = Boolean.getBoolean("voxy.directDrawOpaque") ? this.terrainOpaque : this.terrainTranslucent;
+        this.renderTerrain(viewport, viewport.colour, passPipeline, TRANSLUCENT_OFFSET * 5L * 4, 4 * 4, maxDraw, false);
         if (countWater) {
             //The copy is queued right after the draw and before next frame's zeroing, so
             //the value read is this frame's count even if the callback lands later.
@@ -714,7 +719,7 @@ public class VkTerrainRenderer {
         vkCmdBindIndexBuffer(cmd, this.indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT16);
         //-Dvoxy.directDrawTest=true: the translucent pass issues one plain draw of six
         //indices, so the indirect mechanism cannot be the reason nothing appears.
-        if (DEBUG_DIRECT_DRAW && pipeline == this.terrainTranslucent) {
+        if (DEBUG_DIRECT_DRAW) {
             org.lwjgl.vulkan.VK10.vkCmdDrawIndexed(cmd, 6, 6, 0, 0, 0);
         } else if (this.ctx.vk().hasDrawIndirectCount) {
             //Tight-count path: the GPU reads the actual draw count from the count
