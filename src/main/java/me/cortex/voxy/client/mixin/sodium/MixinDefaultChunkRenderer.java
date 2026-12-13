@@ -69,10 +69,9 @@ public abstract class MixinDefaultChunkRenderer extends ShaderChunkRenderer {
     @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/ShaderChunkRenderer;end()V", shift = At.Shift.AFTER))
     private void voxy$renderBeforeTranslucent(ChunkRenderMatrices matrices, ChunkRenderListIterable renderLists, TerrainRenderPass renderPass, CameraTransform camera, FogParameters parameters, boolean indexedRenderingEnabled, RenderPass pass, GpuBufferSlice uniformData, GpuBuffer sectionTimeInfo, OitStage stage, boolean translucentSorting, CallbackInfo ci) {
         if (renderPass != DefaultTerrainRenderPasses.CUTOUT) return;
-        VoxyTerrainRendering.renderOpaque();
-        //Drop the captured matrices: the pass this mixin used to wait for must not record
-        //the frame a second time.
-        VoxyTerrainRendering.renderTranslucent();
+        //Takes the frame only if Minecraft's pass is closed here; otherwise it leaves the
+        //frame to the terrain-pass hook.
+        VoxyTerrainRendering.renderOpaqueFromCutout();
     }
 
     @Inject(method = "prepare", at = @At(value = "TAIL"))

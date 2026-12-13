@@ -242,6 +242,7 @@ public class VkRenderCore {
 
     public void renderFrame(RenderTarget target, MinecraftVkHostAdapter adapter, ChunkRenderMatrices matrices,
                             double camX, double camY, double camZ, VkFaceMask faceMask) {
+        me.cortex.voxy.client.core.VoxyTerrainRendering.onFrameRecorded();
         var frameCmd = adapter.frameCommandBuffer();
         if (frameCmd == null) {
             Logger.warn("Voxy VK: no frame command buffer at hook point, skipping frame");
