@@ -56,6 +56,9 @@ public class RenderDataFactory {
     //Each axis gets a max quad count of 2^16 (65536 quads) since that is the max the basic geometry manager can handle
     private final MemoryBuffer quadBuffer = new MemoryBuffer(8*(8*(1<<16)));//6 faces + dual direction + translucents
     private final long quadBufferPtr = this.quadBuffer.address;
+    private static final boolean DEBUG_QUAD_CORNERS = Boolean.getBoolean("voxy.debugQuadCorners");
+    private static final java.util.concurrent.atomic.AtomicInteger[] DEBUG_CORNER_SLOTS = {
+            new java.util.concurrent.atomic.AtomicInteger(), new java.util.concurrent.atomic.AtomicInteger()};
     private static final boolean DEBUG_QUAD_COUNTS = Boolean.getBoolean("voxy.debugQuadCounts");
     private static final java.util.concurrent.atomic.AtomicInteger DEBUG_QUAD_LINES =
             new java.util.concurrent.atomic.AtomicInteger();
@@ -165,6 +168,18 @@ public class RenderDataFactory {
             encodedPosition |= auxPos << (shiftAmount);
 
             long quad = data | Integer.toUnsignedLong(encodedPosition);
+
+            //-Dvoxy.debugQuadCorners=true: one water quad from a far level and one from a
+            //near level, with the cell span its four corners cover.
+            if (DEBUG_QUAD_CORNERS && this.fluidQuad) {
+                int slot = RenderDataFactory.this.currentLvl >= 3 ? 0 : 1;
+                if (DEBUG_CORNER_SLOTS[slot].getAndIncrement() == 0) {
+                    Logger.info("Voxy waterquad: lvl=" + RenderDataFactory.this.currentLvl
+                            + " axis=" + axis + " x=" + x + " z=" + z
+                            + " length=" + length + " width=" + width + " auxPos=" + auxPos
+                            + " spanX=" + (length - 1) + " spanZ=" + (width - 1));
+                }
+            }
 
             if (this.fluidQuad) {
                 //Bit 63 is the only free bit in the quad format: it carries the
