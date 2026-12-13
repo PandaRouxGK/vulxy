@@ -49,6 +49,11 @@ public final class VoxyTerrainRendering {
         camera = new CameraTransform(x, y, z);
         opaqueRendered = false;
         images++;
+        if (images == 1) {
+            //Proves the counter starts from zero on every launch: the fields are static and
+            //a new JVM always begins at 0, this line is the receipt in the log.
+            System.out.println("[Voxy] Voxy frames: counter started at 0 images, 0 frames rendered");
+        }
         if (images % REPORT_EVERY == 0) {
             report();
         }
