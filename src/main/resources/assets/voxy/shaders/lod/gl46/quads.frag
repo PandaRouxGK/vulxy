@@ -26,6 +26,14 @@ layout(location = 0) in flat uvec4 interData;
 #ifndef USE_NV_BARRY
 layout(location = 1) in vec2 uv;
 #endif
+//View-axis distance in blocks, sent by the vertex shader.
+layout(location = 2) in float viewDistance;
+
+//Width of the band behind the vanilla border over which the water colour becomes the
+//vanilla water colour. -Dvoxy.waterBand sets it, 64 by default.
+#ifndef WATER_BORDER_BAND
+#define WATER_BORDER_BAND 64.0f
+#endif
 
 #ifdef DEBUG_RENDER
 layout(location = 7) in flat uint quadDebug;
@@ -246,6 +254,7 @@ void main() {
     //carries a biome tint (interData.z) and an untinted fluid carries 0. The patched
     //path keeps the tint in another word, so there the fluid quad alone decides.
     #ifdef TRANSLUCENT
+    float waterBorder = 0.0;
     #ifdef PATCHED_SHADER
     bool isWater = isFluidQuad;
     #else
@@ -267,11 +276,22 @@ void main() {
         //of one-block tiles over it. At WATER_MIN_ALPHA the sheet still lets the depth
         //and the relief under the surface read, and it stays clear of that band.
         colour.a = clamp(max(colour.a, WATER_MIN_ALPHA_VALUE), 0.0, 1.0);
+        //The vanilla water stops at the render distance and the LOD water starts there,
+        //so the two meet in a line. Vanilla water at that distance reads as one flat
+        //colour, measured from the capture at (0.33, 0.41, 0.70), and this sheet's own
+        //colour matches it to the unit. Over WATER_BORDER_BAND blocks behind the border
+        //the sheet's colour becomes that flat vanilla colour, and it fades back into the
+        //textured water further out, so the two waters meet on one colour. The blend is
+        //applied after computeColour, which multiplies the colour by the tint and light.
+        waterBorder = 1.0 - smoothstep(256.0f, 256.0f + WATER_BORDER_BAND, viewDistance);
     }
     #endif
 
     #ifndef PATCHED_SHADER
     colour = computeColour(texPos, colour);
+    #ifdef TRANSLUCENT
+    colour.rgb = mix(colour.rgb, vec3(0.33f, 0.41f, 0.70f), waterBorder);
+    #endif
     outColour = colour;
 
     #ifdef DEBUG_RENDER

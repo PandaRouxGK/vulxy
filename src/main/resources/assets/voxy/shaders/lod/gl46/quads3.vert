@@ -45,6 +45,10 @@ layout(location = 0) out flat uvec4 interData;
 #ifndef USE_NV_BARRY
 layout(location = 1) out vec2 uv;
 #endif
+//View-axis distance of the corner, in blocks. The fragment shader needs it to fade
+//the water over the band that meets the vanilla world; gl_FragCoord.w is not usable
+//for that in this pipeline, and the clip w of the corner is exactly that distance.
+layout(location = 2) out float viewDistance;
 
 #ifdef USE_NV_JANK
 #ifdef GL_NV_gpu_shader5
@@ -86,6 +90,8 @@ void main() {
     #endif
     #endif
     (getQuadCornerPos(quad, cornerId));
+
+    viewDistance = getQuadCornerPos(quad, cornerId).w;
 
 
     #ifndef USE_NV_BARRY

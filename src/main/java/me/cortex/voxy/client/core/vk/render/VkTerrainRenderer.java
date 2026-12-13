@@ -78,9 +78,17 @@ public class VkTerrainRenderer {
     private VkShaderPipeline terrainTranslucent;
     private int pipelineColorFormat = -1, pipelineDepthFormat = -1;
     private static final boolean DEBUG_WATER_NO_BLEND = Boolean.getBoolean("voxy.debugWaterNoBlend");
-    //-Dvoxy.waterTopOnly=true draws only the water surface, so a water side face the
-    //mesher emitted in open water cannot show as a vertical rectangle.
-    private static final boolean DEBUG_WATER_TOP_ONLY = Boolean.getBoolean("voxy.waterTopOnly");
+    //Water side faces at LOD range are walls standing in the sea: the mesher emits one
+    //far from any bank and it shows as a vertical rectangle in open water. Only the
+    //surface is drawn, which covers the water column anyway. On by default,
+    //-Dvoxy.waterTopOnly=false brings the walls back.
+    //Off by default: measured, it did not remove the vertical rectangle (that one is a
+    //top face, not a wall) and it opened bright gaps along the far edge of the sheet,
+    //because the walls were covering them. Kept as a switch for the next attempt.
+    private static final boolean WATER_TOP_ONLY = Boolean.getBoolean("voxy.waterTopOnly");
+    //Width, in blocks, of the band behind the vanilla border over which the water colour
+    //becomes the vanilla water colour. -Dvoxy.waterBand sets it, 64 by default.
+    private static final String WATER_BORDER_BAND = System.getProperty("voxy.waterBand", "64");
     //-Dvoxy.debugWaterNoCull=true draws the translucent pass with no depth test, no
     //stencil test and no depth write, and the shader paints a marked quad before
     //every discard. With -Dvoxy.debugFluidMarker=true the frame then shows the water
@@ -276,13 +284,13 @@ public class VkTerrainRenderer {
                 .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
                 .defIf("VOXY_DEBUG_FLUID_MARKER", FLUID_MARKER)
                 .def("TRANSLUCENT");
-        if (DEBUG_WATER_TOP_ONLY) {
-            //-Dvoxy.waterTopOnly=true drops the water side faces of the translucent
-            //pass, so a wall the mesher emitted far from any bank cannot stand in the
-            //sea as a vertical rectangle.
+        //The water shader reads these two, and the log says which values it got: a
+        //switch that is set but never read is worse than no switch.
+        translucentDefs.def("WATER_BORDER_BAND", WATER_BORDER_BAND + ".0f");
+        if (WATER_TOP_ONLY) {
             translucentDefs.def("VOXY_WATER_TOP_ONLY");
-            Logger.info("Voxy debug: LOD water drawn with top faces only");
         }
+        Logger.info("Voxy water: topOnly=" + WATER_TOP_ONLY + " borderBand=" + WATER_BORDER_BAND);
         if (DEBUG_WATER_NO_CULL) {
             translucentDefs.def("VOXY_DEBUG_NO_CULL");
             if (!debugNoCullLogged) {
