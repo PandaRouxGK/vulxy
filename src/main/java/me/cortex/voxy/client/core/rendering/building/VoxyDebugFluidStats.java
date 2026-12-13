@@ -35,10 +35,35 @@ public final class VoxyDebugFluidStats {
     //not include, is not counted. -1 means no readback yet.
     private static volatile int waterQuadsDrawn = -1;
 
+    //One column per LOD level: sections meshed, sections that emitted water, water quads.
+    private static final int LEVELS = 8;
+    private static final AtomicLong[] LEVEL_SECTIONS = new AtomicLong[LEVELS];
+    private static final AtomicLong[] LEVEL_FLUID = new AtomicLong[LEVELS];
+    private static final AtomicLong[] LEVEL_QUADS = new AtomicLong[LEVELS];
+    private static final boolean[] SEA_ROW_DUMPED = new boolean[LEVELS];
+    static {
+        for (int i = 0; i < LEVELS; i++) {
+            LEVEL_SECTIONS[i] = new AtomicLong();
+            LEVEL_FLUID[i] = new AtomicLong();
+            LEVEL_QUADS[i] = new AtomicLong();
+        }
+    }
+
     private static long lastLog = System.nanoTime();
     private static long lastQuads, lastQuadsLod, lastSections, lastSectionsLod, lastSectionsAll;
 
     private VoxyDebugFluidStats() {
+    }
+
+    /**
+     * One dump per level: what the raw section data holds on the sea row (y=63), so a
+     * missing LOD sea can be read as missing data instead of missing meshing.
+     */
+    public static void seaRow(int lvl, int water, int air, int solid, long sample) {
+        if (!ENABLED || lvl < 0 || lvl >= LEVELS || SEA_ROW_DUMPED[lvl]) return;
+        SEA_ROW_DUMPED[lvl] = true;
+        Logger.info("Voxy searow: lvl=" + lvl + " water=" + water + " air=" + air
+                + " solid=" + solid + " sampleId=" + sample);
     }
 
     public static boolean enabled() {
@@ -50,12 +75,17 @@ public final class VoxyDebugFluidStats {
         if (!ENABLED) return;
         FLUID_QUADS.incrementAndGet();
         if (lvl > 0) FLUID_QUADS_LOD.incrementAndGet();
+        if (lvl >= 0 && lvl < LEVELS) LEVEL_QUADS[lvl].incrementAndGet();
     }
 
     /** One section finished meshing; hasFluid says whether it emitted fluid quads. */
     public static void section(int lvl, boolean hasFluid) {
         if (!ENABLED) return;
         SECTIONS.incrementAndGet();
+        if (lvl >= 0 && lvl < LEVELS) {
+            LEVEL_SECTIONS[lvl].incrementAndGet();
+            if (hasFluid) LEVEL_FLUID[lvl].incrementAndGet();
+        }
         if (hasFluid) {
             FLUID_SECTIONS.incrementAndGet();
             if (lvl > 0) FLUID_SECTIONS_LOD.incrementAndGet();
@@ -96,6 +126,17 @@ public final class VoxyDebugFluidStats {
                 + " translucentCap=" + translucentCap
                 + " waterQuadsDrawn=" + waterQuadsDrawn
                 + " geometrySections=" + geometrySections);
+
+        StringBuilder sb = new StringBuilder("Voxy levels:");
+        for (int i = 0; i < LEVELS; i++) {
+            long ls = LEVEL_SECTIONS[i].get();
+            if (ls == 0) continue;
+            sb.append(" lvl").append(i)
+              .append(" s=").append(ls)
+              .append(" w=").append(LEVEL_FLUID[i].get())
+              .append(" q=").append(LEVEL_QUADS[i].get());
+        }
+        Logger.info(sb.toString());
 
         lastQuads = q;
         lastQuadsLod = ql;

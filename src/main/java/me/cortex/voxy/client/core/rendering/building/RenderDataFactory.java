@@ -1807,6 +1807,31 @@ public class RenderDataFactory {
         }
 
         VoxyDebugFluidStats.section(section.lvl, this.fluidQuadsThisSection != 0);
+        if (VoxyDebugFluidStats.enabled()) {
+            //Count the raw voxels on the sea row (y=63) of this section, once per level.
+            int scale = 1 << section.lvl;
+            int baseY = section.y << (5 + section.lvl);
+            int local = (63 - baseY) / scale;
+            if (local >= 0 && local < 32) {
+                var raw = section._unsafeGetRawDataArray();
+                int water = 0, air = 0, solid = 0;
+                long sample = 0;
+                for (int z = 0; z < 32; z++) {
+                    for (int x = 0; x < 32; x++) {
+                        long block = raw[(local << 10) | (z << 5) | x];
+                        if (Mapper.isAir(block)) {
+                            air++;
+                        } else if (this.world.getMapper().isFluidBlock(block)) {
+                            water++;
+                            sample = Mapper.getBlockId(block);
+                        } else {
+                            solid++;
+                        }
+                    }
+                }
+                VoxyDebugFluidStats.seaRow(section.lvl, water, air, solid, sample);
+            }
+        }
 
         //We only care if we have quads
         if (this.occupancy != null && section.lvl == 0 /*only generate occupancy for lowest lod level*/ && this.quadCount != 0 && (flags&1) != 0) {
