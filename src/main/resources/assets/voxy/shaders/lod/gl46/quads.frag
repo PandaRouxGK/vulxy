@@ -412,6 +412,12 @@ void main() {
     }
     #endif
 
+#ifdef VOXY_WATER_DIRECT_OUT
+    //-Dvoxy.waterDirectOut=true: a water fragment stops right after its colour, so
+    //nothing between it and the attachment can still change it.
+    if (isFluidQuad) return;
+#endif
+
     #if defined(TRANSLUCENT) && defined(VOXY_DEBUG_WATER_FACE)
     //-Dvoxy.debugWaterFace=true: the water surface (face 1) in green, every other
     //water face in red. A card standing in the sky is a side face if it is red.
