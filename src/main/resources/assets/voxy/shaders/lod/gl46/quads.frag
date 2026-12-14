@@ -374,6 +374,13 @@ void main() {
 
     #ifndef PATCHED_SHADER
     colour = computeColour(texPos, colour);
+#ifdef VOXY_WATER_FLAT_LIGHT
+    //-Dvoxy.waterFlatLight=true: a water quad takes no per-cell light. Water is a flat
+    //surface in the sun, so one light for all of it removes the per-quad steps.
+    if (isFluidQuad) {
+        colour.rgb /= max(uint2vec4RGBA(interData.y).rgb, vec3(0.001));
+    }
+#endif
     #ifdef TRANSLUCENT
     colour.rgb = mix(colour.rgb, vec3(0.33f, 0.41f, 0.70f), waterBorder);
     #endif

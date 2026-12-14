@@ -67,8 +67,16 @@ Two candidates, both measured and neither kept:
 - `-Dvoxy.waterNoBorder=true` stops every quad from taking the flat vanilla colour.
   On `noborder.png` the largest jump falls to **109** with 60 transitions. The
   border mix therefore explains about 29 of the 138, and the rest comes from the
-  tint and light of the quads themselves. 109 is far above the noise floor, so the
+  tint and light of the quads themselves.   109 is far above the noise floor, so the
   flag stays off by default and the delivered jar does not carry it.
+- `-Dvoxy.waterFlatLight=true` takes the per-cell light off the water quad
+  (`colour.rgb /= light`). On `flatlight.png` the largest jump is **140** against
+  138 before. No gain at all, so this is the third rejected candidate.
+
+The light of a water quad does vary between neighbours (0.452 to 0.671 at the same
+level), but taking it out does not move the seam. The bands therefore come from
+something the colour of the quad does not carry: the passes themselves, most likely
+the order and the blending of the translucent quads, not the tint or the light.
 
 ## What is still open
 
