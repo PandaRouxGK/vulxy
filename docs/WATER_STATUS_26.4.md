@@ -49,14 +49,30 @@ command that toggles the debug screen.
   `plat_90.png`).
 - 60 images per second, about 3.0 GB resident, `one frame per image`.
 
+## The seam bands
+
+Measured on `ocean_on.png`, rows 280 to 478, mean colour of each row:
+
+- Bright rows read `(82, 104, 176)`, which is the flat vanilla water colour.
+- Dark rows read `(37, 74, 117)`, which is the LOD water's own colour.
+- The bright rows sit at 379, 390, 405, 424 and 452; the spacing grows 11, 15, 19
+  and 28 pixels, so the pattern follows the LOD section rings.
+- The largest jump between two neighbouring rows is **138**.
+
+Candidate tried and rejected: `-Dvoxy.waterBand=192` widens the border ramp from 64
+to 192 blocks. On `band192.png` the largest jump is **139** for 36 clear bands,
+against 138 before. It changes nothing, so it is **not** kept and the client runs
+without it.
+
 ## What is still open
 
 - The magenta probe of the LOD water stops at 158 blocks at the valley pose, while
   the sea reaches the horizon at the ocean pose. The valley view looks down a
   river corridor: the probe likely counts only the water inside that corridor. The
   number is kept as measured and is not used as a sea measurement any more.
-- The horizontal bands at the water seam on `ocean_on.png` are visible and have no
-  measurement yet.
+- The horizontal bands at the water seam are measured (see above) but not fixed.
+  The border ramp is not their cause; the alternation follows the LOD rings, so the
+  next place to look is the per-level tint and light of the water quads.
 - `FlatWaterQuads` fills its buffer during cooking and nothing draws it. The pass
   is off by default (`voxy.flatWaterPass=false`). The code is inert and should be
   removed.
