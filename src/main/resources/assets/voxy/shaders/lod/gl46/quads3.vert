@@ -46,6 +46,9 @@ layout(binding = 11, std430) restrict buffer FluidQuadCountBuffer {
     float probeCorners[8];
     //Per probed quad: base point Y, then the four corner heights in eighths.
     float probeY[15];
+    //Water vertices farther than 256 blocks, and how many of those land in frame.
+    uint waterFar;
+    uint waterFarInFrame;
 };
 #endif
 
@@ -100,6 +103,17 @@ void main() {
     (getQuadCornerPos(quad, cornerId));
 
     viewDistance = getQuadCornerPos(quad, cornerId).w;
+
+#ifdef VOXY_DEBUG_FLUID_QUAD_COUNT
+    //Is any far water vertex submitted, and does it land in the frame? Two counters,
+    //so the answer does not depend on a probe pixel.
+    if (isFluidMarkerQuad(quadData[uint(VERT_ID)>>2]) && gl_Position.w > 256.0) {
+        atomicAdd(waterFar, 1u);
+        if (abs(gl_Position.x) <= gl_Position.w && abs(gl_Position.y) <= gl_Position.w) {
+            atomicAdd(waterFarInFrame, 1u);
+        }
+    }
+#endif
 
 #ifdef VOXY_DEBUG_FLUID_QUAD_COUNT
     //The first water quad of detail 0, 2 and 3 writes its numbers to the buffer Java

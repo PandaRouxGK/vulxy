@@ -800,9 +800,12 @@ public class VkTerrainRenderer {
             if ((this.waterQuadStatsFrame++ % 20) == 0) {
                 this.probeSampleW = viewport.width;
                 this.probeSampleH = viewport.height;
-                this.downloadStream.download(this.translucentWaterQuadCounter, 0, 296,
+                this.downloadStream.download(this.translucentWaterQuadCounter, 0, 304,
                         (ptr, size) -> {
                             VoxyDebugFluidStats.waterQuadsDrawn(MemoryUtil.memGetInt(ptr));
+                            me.cortex.voxy.common.Logger.info("Voxy waterfar far="
+                                    + MemoryUtil.memGetInt(ptr + 296L) + " inframe="
+                                    + MemoryUtil.memGetInt(ptr + 300L));
                             if (MemoryUtil.memGetFloat(ptr + 4L + 42L * 4L) != 0.0f) {
                                 me.cortex.voxy.common.Logger.info("Voxy waterface: face="
                                         + (int) (MemoryUtil.memGetFloat(ptr + 4L + 42L * 4L) - 1.0f));
