@@ -167,7 +167,7 @@ vec4 computeColour(vec2 texturePos, vec4 colour) {
 //sends: rgba, the vertex UV and the atlas alpha it read.
 layout(binding = 11, std430) restrict buffer FluidQuadCountBufferFrag {
     uint fluidQuadsDrawn;
-    float fluidProbe[42];
+    float fluidProbe[49];
 };
 #endif
 
@@ -385,6 +385,11 @@ void main() {
             fluidProbe[o+4] = uv.x;
             fluidProbe[o+5] = uv.y;
             fluidProbe[o+6] = textureLod(blockModelAtlas, texPos, 0).a;
+        }
+        //Slot 6: the face a far water quad really carries, the value the top-only
+        //test reads. 1 is the surface, anything else is a vertical wall.
+        if (viewDistance > 280.0 && fluidProbe[42] == 0.0) {
+            fluidProbe[42] = float((interData.x>>4)&7u) + 1.0;
         }
     }
 #endif

@@ -787,9 +787,13 @@ public class VkTerrainRenderer {
             this.ctx.barrier(VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                     VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
             if ((this.waterQuadStatsFrame++ % 20) == 0) {
-                this.downloadStream.download(this.translucentWaterQuadCounter, 0, 172,
+                this.downloadStream.download(this.translucentWaterQuadCounter, 0, 200,
                         (ptr, size) -> {
                             VoxyDebugFluidStats.waterQuadsDrawn(MemoryUtil.memGetInt(ptr));
+                            if (MemoryUtil.memGetFloat(ptr + 4L + 42L * 4L) != 0.0f) {
+                                me.cortex.voxy.common.Logger.info("Voxy waterface: face="
+                                        + (int) (MemoryUtil.memGetFloat(ptr + 4L + 42L * 4L) - 1.0f));
+                            }
                             for (int i = 0; i < 6; i++) {
                                 long b = ptr + 4L + i * 28L;
                                 if (i < 3) {
