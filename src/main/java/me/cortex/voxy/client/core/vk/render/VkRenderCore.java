@@ -331,6 +331,9 @@ public class VkRenderCore {
             this.terrainRenderer.renderTemporal(viewport);
             this.ssao.compute(viewport, rt);
             this.terrainRenderer.renderTranslucent(viewport);
+            //Flat ocean pass: last write to the SSAO colour image, the one the composite samples.
+            //Called here so no early return inside a pass can skip it.
+            this.terrainRenderer.renderFlatWaterFinal(viewport);
 
             //6. composite into MC's frame
             this.compositor.offscreenToSampled(viewport);

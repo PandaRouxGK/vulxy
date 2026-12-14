@@ -704,14 +704,8 @@ public class VkTerrainRenderer {
         int maxDraw = this.fixedCountBudget(this.fbOpaqueDraws, 1024, cap);
         //The flat water draws inside the terrain pass's own scope: a scope of its own let only
         //3.2% of a full-screen quad through, the terrain scope covers the whole image.
-        this.flatWaterPending = true;
+        this.flatWaterPending = false;
         this.renderTerrain(viewport, viewport.colour, this.terrainOpaque, 0, 4 * 3, maxDraw, clearTargets);
-        //Fallback: if the pending check inside renderTerrain was not reached (early return), draw
-        //here instead, so the pass always runs at least once per frame it was asked for.
-        if (this.flatWaterPending) {
-            this.flatWaterPending = false;
-            this.renderFlatWater(viewport);
-        }
     }
 
     public void renderTemporal(VkViewport viewport) {
@@ -746,16 +740,13 @@ public class VkTerrainRenderer {
             this.ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
         }
-        //The translucent pass used to write viewport.colourSSAO, which nothing composites back
-        //to the screen: everything it drew was invisible. It draws into the colour target the
-        //opaque pass already filled, with the depth test kept and depth writes off.
+        //The translucent pass writes viewport.colourSSAO again, as it did at first: that is the
+        //image the compositor samples. Writing viewport.colour instead put every translucent
+        //pixel, and every flat water pixel, into an image nothing composites back to the screen.
         //-Dvoxy.directDrawOpaque=true: same six indices, opaque pipeline, to tell a broken
         //pipeline apart from empty geometry.
         var passPipeline = Boolean.getBoolean("voxy.directDrawOpaque") ? this.terrainOpaque : this.terrainTranslucent;
-        this.renderTerrain(viewport, viewport.colour, passPipeline, TRANSLUCENT_OFFSET * 5L * 4, 4 * 4, maxDraw, false);
-        //Last write to the colour image before the compositor copies it to the screen: if the flat
-        //water shows up from here, an earlier pass (the temporal one) was erasing it.
-        this.renderFlatWater(viewport);
+        this.renderTerrain(viewport, viewport.colourSSAO, passPipeline, TRANSLUCENT_OFFSET * 5L * 4, 4 * 4, maxDraw, false);
         if (countWater) {
             //The copy is queued right after the draw and before next frame's zeroing, so
             //the value read is this frame's count even if the callback lands later.
@@ -769,6 +760,12 @@ public class VkTerrainRenderer {
     }
 
     /** Draws the recorded flat ocean quads, one instance of six vertices per quad. */
+    /** Called once per frame by the render core, after the translucent pass and before the
+     * composite, so no early return inside the passes can skip it. */
+    public void renderFlatWaterFinal(VkViewport viewport) {
+        this.renderFlatWater(viewport);
+    }
+
     private void renderFlatWater(VkViewport viewport) {
         if (!FLAT_WATER_PASS || this.flatWaterPipeline == null || this.flatWaterBuffer == null) return;
         int bytes = me.cortex.voxy.client.core.rendering.building.FlatWaterQuads.byteSize();
@@ -792,7 +789,7 @@ public class VkTerrainRenderer {
         this.ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                 VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
                 VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
-        this.beginRendering(cmd, viewport, viewport.colour);
+        this.beginRendering(cmd, viewport, viewport.colourSSAO);
         this.drawFlatWater(cmd, viewport, quads);
         this.ctx.passes().end(cmd);
     }
