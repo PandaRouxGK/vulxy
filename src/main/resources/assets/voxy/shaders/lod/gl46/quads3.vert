@@ -135,7 +135,9 @@ void main() {
             //no matrix inverse and no field of view in this number.
             vec3 dbgPoint = quad.basePoint + swizzelDataAxis(quad.axis,
                     vec3(quad.quadSizeAddin*vec2(cornerBitsDbg)*quad.lodScale, 0));
-            probeY[dbgSlot*5+0] = dbgPoint.y;
+            //point is relative to baseSectionPos, so add the section origin back:
+            //this is the world height, directly comparable to the sea level.
+            probeY[dbgSlot*5+0] = dbgPoint.y + float(baseSectionPos.y<<5);
             for (int pc = 0; pc < 4; pc++) {
                 probeY[dbgSlot*5+1+pc] = float(((quad.fluidCornerHeights>>(uint(pc)*3u))&7u)+1u);
             }
