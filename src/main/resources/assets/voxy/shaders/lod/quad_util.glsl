@@ -155,8 +155,8 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
     vec4 geometryFaceSize = textureFaceSize;
 
     //The texture remains cropped to the pixels baked by FluidRenderer. Fluid
-    //geometry itself uses exact cell boundaries; its top vertices are adjusted
-    //to the four neighbour-derived heights in getQuadCornerPos.
+    //geometry itself uses exact cell boundaries; its top vertices are dropped to
+    //the vanilla surface height in getQuadCornerPos.
     if (isFluid) {
         //Two water quads meet on a shared edge. Rounding on that edge, and the height
         //step between two LOD levels, leave a sub-pixel crack that shows the dark
@@ -205,25 +205,18 @@ vec4 getQuadCornerPos(in QuadData quad, uint cornerId) {
     vec3 point = quad.basePoint + swizzelDataAxis(quad.axis,vec3(quad.quadSizeAddin*cornerMask,0));
 
     if (quad.fluidCornerHeights != uint(-1)) {
-        uint heightIndex = 0u;
-        bool applyHeight = false;
-        if (quad.face == 1u) {
-            //Top face: its two in-plane axes are world X and Z.
-            heightIndex = (cornerBits.x<<1)|cornerBits.y;
-            applyHeight = true;
-        } else if (quad.axis == 1u && cornerBits.y == 1u) {
-            //North/south face: X varies horizontally and Z is the face side.
-            heightIndex = (cornerBits.x<<1)|(quad.face&1u);
-            applyHeight = true;
-        } else if (quad.axis == 2u && cornerBits.x == 1u) {
-            //West/east face: X is the face side and Z varies horizontally.
-            heightIndex = ((quad.face&1u)<<1)|cornerBits.y;
-            applyHeight = true;
-        }
+        //Top edge of the water: the top face itself, and the upper edge of a side face.
+        bool topEdge = quad.face == 1u
+                || (quad.axis == 1u && cornerBits.y == 1u)
+                || (quad.axis == 2u && cornerBits.x == 1u);
 
-        if (applyHeight) {
-            float height = float(((quad.fluidCornerHeights>>(heightIndex*3u))&7u)+1u)/8.0;
-            point.y += (height-1.0)*quad.lodScale;
+        //The drop is a distance in blocks, so it is never scaled by lodScale. The old
+        //code read the quad's size bits as four corner heights and multiplied them by
+        //lodScale: the surface height then followed the merged span, so the sheet
+        //stepped, and a side face at a far level stretched by up to 7 blocks, which
+        //drew the dark water walls seen as stripes at the horizon.
+        if (topEdge) {
+            point.y -= quad.lodScale <= 1.0 ? FLUID_SURFACE_DROP_NEAR : FLUID_SURFACE_DROP_FAR;
         }
     }
 

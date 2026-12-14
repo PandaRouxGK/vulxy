@@ -93,6 +93,10 @@ public final class VkShaderPipeline {
         public boolean blend = false;      //standard alpha blend when true
         public boolean colorWrite = true;
         public boolean stencilTestEqual1 = false;//stencil func EQUAL ref=1, keep (LOD terrain masking)
+        //Stencil func EQUAL ref=1, and on pass INCREMENT: the first fragment of a pixel turns
+        //the stencil from 1 to 2, so every later fragment of the same pass fails the test.
+        //One blend per pixel, whatever the depth values do.
+        public boolean stencilConsumeOnce = false;
         public boolean stencilWriteAlways1 = false;//stencil ALWAYS -> write stencilWriteRef (depth setup pass)
         public int stencilWriteRef = 1;
         public int topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -149,12 +153,16 @@ public final class VkShaderPipeline {
 
             var depthState = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()
                     .depthTestEnable(d.depthTest).depthWriteEnable(d.depthWrite).depthCompareOp(d.depthCompare);
-            if (d.stencilTestEqual1 || d.stencilWriteAlways1) {
+            if (d.stencilTestEqual1 || d.stencilWriteAlways1 || d.stencilConsumeOnce) {
                 depthState.stencilTestEnable(true);
                 var op = depthState.front();
                 if (d.stencilWriteAlways1) {
                     op.failOp(VK_STENCIL_OP_KEEP).passOp(VK_STENCIL_OP_REPLACE).depthFailOp(VK_STENCIL_OP_KEEP)
                             .compareOp(VK_COMPARE_OP_ALWAYS).compareMask(0xFF).writeMask(0xFF).reference(d.stencilWriteRef);
+                } else if (d.stencilConsumeOnce) {
+                    op.failOp(VK_STENCIL_OP_KEEP).passOp(VK_STENCIL_OP_INCREMENT_AND_CLAMP)
+                            .depthFailOp(VK_STENCIL_OP_KEEP)
+                            .compareOp(VK_COMPARE_OP_EQUAL).compareMask(0xFF).writeMask(0xFF).reference(1);
                 } else {
                     op.failOp(VK_STENCIL_OP_KEEP).passOp(VK_STENCIL_OP_KEEP).depthFailOp(VK_STENCIL_OP_KEEP)
                             .compareOp(VK_COMPARE_OP_EQUAL).compareMask(0xFF).writeMask(0x00).reference(1);

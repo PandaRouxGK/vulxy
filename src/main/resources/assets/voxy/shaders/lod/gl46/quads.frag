@@ -325,6 +325,13 @@ void main() {
         colour = vec4(1.0f, 0.0f, 1.0f, 1.0f);
         return;
 #endif
+#ifdef VOXY_WATER_VANILLA
+        //-Dvoxy.waterVanilla=true: reference build. The sheet keeps the colour and the
+        //alpha the sprite and the vertex carry, the way the vanilla water path draws it:
+        //no synthetic alpha, no depth tint, no border colour, no water colour of its own.
+        //It answers one question: is the seam a colour this shader invents, or a
+        //difference of what stands behind the sheet?
+#else
         //Transparency by the thickness of the water the ray goes through. Vanilla water
         //shows the bed on a shallow bank and turns into blue over deep water; a single
         //alpha cannot do both, and at 0.90 the sheet hid the bed everywhere. The alpha is
@@ -363,6 +370,7 @@ void main() {
         //rings cannot alternate between two colours.
         waterBorder = 0.0;
         #endif
+#endif //VOXY_WATER_VANILLA
         #ifdef VOXY_DEBUG_WATER_INVISIBLE
         //-Dvoxy.debugWaterInvisible=true draws the water at alpha 0: whatever shows in
         //its place is the geometry that stands behind it. Sand or kelp under the sheet

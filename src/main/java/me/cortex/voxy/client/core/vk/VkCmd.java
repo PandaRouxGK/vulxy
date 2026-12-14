@@ -31,6 +31,15 @@ public final class VkCmd {
         return properties.isReverseZ() ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_LESS_OR_EQUAL;
     }
 
+    /**
+     * The reverse-Z-aware strict "closer" compare op, in Vulkan constants.
+     * RenderProperties.closerDepthCompare() returns the OpenGL constants (GL_LESS, GL_GEQUAL),
+     * which are not valid VkCompareOp values, so the pipeline must not use it.
+     */
+    public static int closer(RenderProperties properties) {
+        return properties.isReverseZ() ? VK_COMPARE_OP_GREATER : VK_COMPARE_OP_LESS;
+    }
+
     /** Expands the shared u8 cube index buffer (36 indices) to u16 at {@code dst}. */
     public static void writeCubeIndicesU16(long dst) {
         var cube = SharedIndexBuffer.generateCubeIndexBuffer();//u8 source

@@ -182,13 +182,15 @@ public class VkTerrainRenderer {
                         .def("TRANSLUCENT_WRITE_BASE", 1024)
                         .def("TEMPORAL_OFFSET", TEMPORAL_OFFSET)
                         .def("TRANSLUCENT_DISTANCE_BUFFER_BINDING", 7)
-                        //The water sheet goes back to the sorted translucent pass: the plain
-                        //opaque command raised the seam step from 2.3 to 4.2 px.
+                        //The water sheet goes out as a plain opaque command **and** in the
+                        //sorted translucent pass. The opaque copy is what the player saw: the
+                        //opaque shader forces alpha to 1, so that copy is opaque and hides the
+                        //translucent one, the sea bed included. Measured on 2026-12-14: with
+                        //the copy on, the frame does not change when the translucent pass
+                        //draws the water at alpha 0.
+                        //Default is now OFF, so the water is only translucent.
                         //-Dvoxy.waterInOpaque=true brings the plain command back.
-                        //On by default: the translucent pipeline's blend state removes every
-                        //fragment (measured), so the water sheet goes through the opaque pass,
-                        //which draws. -Dvoxy.waterInOpaque=false restores the old path.
-                        .defIf("VOXY_WATER_IN_OPAQUE", Boolean.parseBoolean(System.getProperty("voxy.waterInOpaque", "true")))
+                        .defIf("VOXY_WATER_IN_OPAQUE", Boolean.parseBoolean(System.getProperty("voxy.waterInOpaque", "false")))
                         //-Dvoxy.waterForceVisible=true: a section with translucent quads counts
                         //as visible even when the visibility buffer does not mark it.
                         .defIf("VOXY_WATER_FORCE_VISIBLE", Boolean.getBoolean("voxy.waterForceVisible"))
@@ -410,6 +412,16 @@ public class VkTerrainRenderer {
         translucentDefs.defIf("VOXY_WATER_FLAT_LIGHT", Boolean.getBoolean("voxy.waterFlatLight"));
         //-Dvoxy.waterNoBorder=true: no quad takes the flat vanilla colour.
         translucentDefs.defIf("VOXY_WATER_NO_BORDER", Boolean.getBoolean("voxy.waterNoBorder"));
+        //The sheet keeps the sprite colour and the sprite alpha, the way the vanilla water
+        //path draws it, with no synthetic alpha, no depth tint and no border colour. The
+        //synthetic ramp (0.92 to 0.95) is what made the far water read pale and opaque.
+        //-Dvoxy.waterVanilla=false brings the synthetic ramp back for comparison.
+        //See docs/WATER_CONTRACT.md.
+        boolean waterVanilla = Boolean.parseBoolean(System.getProperty("voxy.waterVanilla", "true"));
+        translucentDefs.defIf("VOXY_WATER_VANILLA", waterVanilla);
+        if (waterVanilla) {
+            Logger.info("Voxy water: sprite colour and sprite alpha, no synthetic alpha");
+        }
         //-Dvoxy.waterDirectOut=true: a water fragment returns right after its colour.
         translucentDefs.defIf("VOXY_WATER_DIRECT_OUT", Boolean.getBoolean("voxy.waterDirectOut"));
         translucentDefs.def("WATER_BORDER_BAND", WATER_BORDER_BAND + ".0f");
@@ -479,7 +491,17 @@ public class VkTerrainRenderer {
         final boolean noStencil = DEBUG_WATER_NO_CULL || Boolean.getBoolean("voxy.debugNoStencil");
         translucent.depthTest = !noDepth;
         translucent.depthWrite = !DEBUG_WATER_NO_CULL;
-        translucent.depthCompare = VkCmd.closerEqual(this.properties);
+        //The water sheet closes the cracks of a level boundary by growing every quad
+        //FLUID_EDGE_EPSILON cells past its own cells, so two quads overlap on that band and
+        //sit at exactly the same depth. An "equal" compare lets the second one blend too,
+        //and the band reads as two layers of water. A strict "closer" compare drops the
+        //second quad at the same depth: one blend per pixel, and the growth still closes
+        //the crack. Water quads at a different height (a fall, a lower level) keep both.
+        //-Dvoxy.waterDepthEqual=true brings the old compare back.
+        //VkCmd.closer, not RenderProperties.closerDepthCompare: the latter returns the
+        //OpenGL constants, which are not valid VkCompareOp values.
+        translucent.depthCompare = Boolean.getBoolean("voxy.waterDepthEqual")
+                ? VkCmd.closerEqual(this.properties) : VkCmd.closer(this.properties);
         //-Dvoxy.debugWaterNoBlend=true draws the translucent pass with blending
         //off, so water turns solid where the pass reaches the screen: if it stays
         //the same, the machine is not drawing this pass at all.
@@ -487,7 +509,20 @@ public class VkTerrainRenderer {
         if (DEBUG_WATER_NO_BLEND) {
             me.cortex.voxy.common.Logger.info("Voxy debug: translucent pass drawn without blending");
         }
-        translucent.stencilTestEqual1 = !noStencil;
+        //One blend per pixel. The water sheet grows every quad past its cells to close the
+        //cracks, so two quads overlap on that band. The depth compare cannot separate them:
+        //the two quads land within one depth unit of each other, so the second one passes
+        //about half the time and the band blends twice, which reads as a grid of tiles.
+        //The stencil can: the first fragment of a pixel turns the stencil from 1 to 2, and
+        //every later fragment of the pass fails the test. The setup pass rewrites the
+        //stencil every frame, so nothing carries over.
+        //-Dvoxy.waterOnce=false keeps the plain equal test.
+        boolean waterOnce = Boolean.parseBoolean(System.getProperty("voxy.waterOnce", "true"));
+        translucent.stencilConsumeOnce = !noStencil && waterOnce;
+        translucent.stencilTestEqual1 = !noStencil && !waterOnce;
+        if (waterOnce) {
+            me.cortex.voxy.common.Logger.info("Voxy water: one blend per pixel (stencil consume)");
+        }
         if (noDepth || noStencil) {
             me.cortex.voxy.common.Logger.info("Voxy debug: translucent pass noDepth=" + noDepth
                     + " noStencil=" + noStencil);
