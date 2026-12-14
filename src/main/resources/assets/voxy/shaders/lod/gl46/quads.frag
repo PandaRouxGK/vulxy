@@ -162,6 +162,15 @@ vec4 computeColour(vec2 texturePos, vec4 colour) {
 #endif
 
 
+#ifdef VOXY_DEBUG_FLUID_QUAD_COUNT
+//Slots 3, 4 and 5 of the counter buffer carry the colour a water fragment really
+//sends: rgba, the vertex UV and the atlas alpha it read.
+layout(binding = 11, std430) restrict buffer FluidQuadCountBufferFrag {
+    uint fluidQuadsDrawn;
+    float fluidProbe[42];
+};
+#endif
+
 void main() {
 #ifdef VOXY_TRANSLUCENT_PAINT_ALL
     //Test only: paint before every discard, so this says whether any fragment of the
@@ -362,6 +371,23 @@ void main() {
     colour.rgb = mix(colour.rgb, vec3(0.33f, 0.41f, 0.70f), waterBorder);
     #endif
     outColour = colour;
+
+#ifdef VOXY_DEBUG_FLUID_QUAD_COUNT
+    //One slot per distance band (near, ~200, ~348), first water fragment only.
+    if (isFluidQuad) {
+        int fs = viewDistance < 150.0 ? 3 : (viewDistance < 280.0 ? 4 : 5);
+        int o = fs*7;
+        if (fluidProbe[o] == 0.0 && fluidProbe[o+1] == 0.0 && fluidProbe[o+2] == 0.0) {
+            fluidProbe[o+0] = outColour.r;
+            fluidProbe[o+1] = outColour.g;
+            fluidProbe[o+2] = outColour.b;
+            fluidProbe[o+3] = outColour.a;
+            fluidProbe[o+4] = uv.x;
+            fluidProbe[o+5] = uv.y;
+            fluidProbe[o+6] = textureLod(blockModelAtlas, texPos, 0).a;
+        }
+    }
+#endif
 
     #ifdef DEBUG_RENDER
     uint hash = quadDebug*1231421+123141;

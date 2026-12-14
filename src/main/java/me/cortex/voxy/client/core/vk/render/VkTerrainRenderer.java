@@ -148,7 +148,7 @@ public class VkTerrainRenderer {
         this.distanceCountBuffer = new VkBuffer(ctx, 1024L * 4 + VkViewport.TRANSLUCENT_DRAW_COUNT * 4L).zero();
         //4 bytes for the quad count, then 21 floats: three water probe slots (lodScale,
         //base xy,z, clip x,z,w), read back with the count.
-        this.translucentWaterQuadCounter = new VkBuffer(ctx, 128).zero();
+        this.translucentWaterQuadCounter = new VkBuffer(ctx, 256).zero();
 
         //Shared index buffer: u16 quad pattern + u16 cube indices at CUBE_INDEX_OFFSET
         this.indexBuffer = new VkBuffer(ctx, SharedIndexBuffer.CUBE_INDEX_OFFSET + 6 * 2 * 3 * 2L);
@@ -396,6 +396,8 @@ public class VkTerrainRenderer {
         }
         //The water shader reads these two, and the log says which values it got: a
         //switch that is set but never read is worse than no switch.
+        //The fragment probe shares the vertex counter buffer, so it needs the same define.
+        translucentDefs.defIf("VOXY_DEBUG_FLUID_QUAD_COUNT", FLUID_MARKER && VoxyDebugFluidStats.enabled());
         translucentDefs.def("WATER_BORDER_BAND", WATER_BORDER_BAND + ".0f");
         if (WATER_TOP_ONLY) {
             translucentDefs.def("VOXY_WATER_TOP_ONLY");
@@ -768,7 +770,7 @@ public class VkTerrainRenderer {
         if (countWater) {
             //Zero the counter, then draw: the vertex shader adds one per marked quad,
             //so the number is the water quads this draw received after culling.
-            vkCmdFillBuffer(this.ctx.cmd(), this.translucentWaterQuadCounter.buffer, 0, 124, 0);
+            vkCmdFillBuffer(this.ctx.cmd(), this.translucentWaterQuadCounter.buffer, 0, 252, 0);
             this.ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
         }
@@ -785,20 +787,34 @@ public class VkTerrainRenderer {
             this.ctx.barrier(VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                     VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
             if ((this.waterQuadStatsFrame++ % 20) == 0) {
-                this.downloadStream.download(this.translucentWaterQuadCounter, 0, 88,
+                this.downloadStream.download(this.translucentWaterQuadCounter, 0, 172,
                         (ptr, size) -> {
                             VoxyDebugFluidStats.waterQuadsDrawn(MemoryUtil.memGetInt(ptr));
-                            for (int i = 0; i < 3; i++) {
+                            for (int i = 0; i < 6; i++) {
                                 long b = ptr + 4L + i * 28L;
-                                if (MemoryUtil.memGetFloat(b + 24L) == 0.0f) continue;
-                                me.cortex.voxy.common.Logger.info("Voxy waterprobe slot=" + i
-                                        + " lodScale=" + MemoryUtil.memGetFloat(b)
-                                        + " base=(" + MemoryUtil.memGetFloat(b + 4L)
-                                        + " " + MemoryUtil.memGetFloat(b + 8L)
-                                        + " " + MemoryUtil.memGetFloat(b + 12L)
-                                        + ") clip=(" + MemoryUtil.memGetFloat(b + 16L)
-                                        + " " + MemoryUtil.memGetFloat(b + 20L)
-                                        + " " + MemoryUtil.memGetFloat(b + 24L) + ")");
+                                if (i < 3) {
+                                    if (MemoryUtil.memGetFloat(b + 24L) == 0.0f) continue;
+                                    me.cortex.voxy.common.Logger.info("Voxy waterprobe slot=" + i
+                                            + " lodScale=" + MemoryUtil.memGetFloat(b)
+                                            + " base=(" + MemoryUtil.memGetFloat(b + 4L)
+                                            + " " + MemoryUtil.memGetFloat(b + 8L)
+                                            + " " + MemoryUtil.memGetFloat(b + 12L)
+                                            + ") clip=(" + MemoryUtil.memGetFloat(b + 16L)
+                                            + " " + MemoryUtil.memGetFloat(b + 20L)
+                                            + " " + MemoryUtil.memGetFloat(b + 24L) + ")");
+                                } else {
+                                    if (MemoryUtil.memGetFloat(b) == 0.0f
+                                            && MemoryUtil.memGetFloat(b + 4L) == 0.0f
+                                            && MemoryUtil.memGetFloat(b + 8L) == 0.0f) continue;
+                                    me.cortex.voxy.common.Logger.info("Voxy watercolour slot=" + i
+                                            + " rgba=(" + MemoryUtil.memGetFloat(b)
+                                            + " " + MemoryUtil.memGetFloat(b + 4L)
+                                            + " " + MemoryUtil.memGetFloat(b + 8L)
+                                            + " " + MemoryUtil.memGetFloat(b + 12L)
+                                            + ") uv=(" + MemoryUtil.memGetFloat(b + 16L)
+                                            + " " + MemoryUtil.memGetFloat(b + 20L)
+                                            + ") atlasA=" + MemoryUtil.memGetFloat(b + 24L));
+                                }
                             }
                         });
             }
