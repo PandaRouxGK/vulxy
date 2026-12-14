@@ -836,7 +836,9 @@ public class VkTerrainRenderer {
     private void drawFlatWater(VkCommandBuffer cmd, VkViewport viewport, int quads) {
         if ((this.flatWaterCalls++ % 120) == 0) {
             me.cortex.voxy.common.Logger.info("Voxy flatwater window: viewport=" + viewport.width + "x"
-                    + viewport.height + " colourImage=" + viewport.colour.width + "x" + viewport.colour.height);
+                    + viewport.height + " attach=colourSSAO " + viewport.colourSSAO.width + "x"
+                    + viewport.colourSSAO.height + " colour=" + viewport.colour.width + "x"
+                    + viewport.colour.height);
         }
         this.flatWaterPipeline.bind(cmd);
         VkCmd.setViewportScissor(cmd, viewport.width, viewport.height);
