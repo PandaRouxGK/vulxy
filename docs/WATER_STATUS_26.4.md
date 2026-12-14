@@ -2,16 +2,38 @@
 
 Date: 14 December 2026. Branch `port/26.4`. `dev` untouched at `5bf33350`.
 
-## The pose
+## The poses
+
+Ocean pose, used for the on/off pair:
+
+```
+-992  100  -992   yaw 90   pitch -10
+```
+
+Found by command, not by eye: `/locate biome minecraft:ocean` answers
+`[-992, 70, -992]`, 1402 blocks from the valley, and `/locate biome
+minecraft:deep_ocean` answers `[-1088, 70, -992]`. The camera looks west, towards
+the deep ocean.
+
+Valley pose, used for the reading captures:
 
 ```
 53.894  99.59598  708.445   yaw 180   pitch -10
 ```
 
-At this position the view holds a desert valley and a river, not an open ocean.
-No closer ocean pose was confirmed in the time available, so every capture in this
-note uses this pose. Daylight is set with `/time set day`, weather with
-`/weather clear`, and every capture is taken with no entities.
+Daylight is set with `/time set day`, weather with `/weather clear`, and every
+capture is taken with no entities. F3 is not shown: the bridge has no key or
+command that toggles the debug screen.
+
+## The ocean pair
+
+- `ocean_on.png`: the Voxy sea joins the horizon. Water fills the lower half of the
+  frame up to the horizon line, with a landmass on it and a green shore on the
+  right. Faint horizontal bands mark the seam where the vanilla water hands over to
+  the LOD water.
+- `ocean_off.png`: the jar removed, same pose, same hour. The water stops at the
+  vanilla edge, about 12 chunks away, and fog covers what is beyond.
+- 60 images per second with Voxy, 3020 MB resident, `one frame per image`.
 
 ## What works
 
@@ -29,9 +51,12 @@ note uses this pose. Daylight is set with `/time set day`, weather with
 
 ## What is still open
 
-- The sea is not measured at the grazing pose. The magenta probe of the LOD water
-  stops at 158 blocks in that view, while the same water is continuous when looked
-  at from above. The two facts are not yet reconciled.
+- The magenta probe of the LOD water stops at 158 blocks at the valley pose, while
+  the sea reaches the horizon at the ocean pose. The valley view looks down a
+  river corridor: the probe likely counts only the water inside that corridor. The
+  number is kept as measured and is not used as a sea measurement any more.
+- The horizontal bands at the water seam on `ocean_on.png` are visible and have no
+  measurement yet.
 - `FlatWaterQuads` fills its buffer during cooking and nothing draws it. The pass
   is off by default (`voxy.flatWaterPass=false`). The code is inert and should be
   removed.
@@ -54,6 +79,8 @@ note uses this pose. Daylight is set with `/time set day`, weather with
 | `dansbloc.png` | `y=25` |
 | `off_plat_30.png` | `y=140`, pitch `+30`, Voxy jar removed |
 | `test_toponly.png` | `-Dvoxy.waterTopOnly=true`, the plate still present |
+| `ocean_on.png` | ocean pose, Voxy on: the sea joins the horizon |
+| `ocean_off.png` | ocean pose, Voxy jar removed: the sea stops at the vanilla edge |
 
 ## Commits on `port/26.4`
 
@@ -63,7 +90,9 @@ note uses this pose. Daylight is set with `/time set day`, weather with
 - `9bf4c820` look straight down from y=140
 - `4a10a2a8` look down from y=140 in daylight
 - `5bcf5782` real voxy_off pair for the demo
+- `869817b7` count far water vertices and how many land in frame
 - `30d7a58f` the top-only water filter does not remove the plate
+- `b8700b50` docs: water status for the 26.4 demo
 
 ## How to reproduce
 
