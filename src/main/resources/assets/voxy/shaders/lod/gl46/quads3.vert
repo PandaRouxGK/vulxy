@@ -38,6 +38,8 @@
 //so the log can say how many water quads the draw received after culling.
 layout(binding = 11, std430) restrict buffer FluidQuadCountBuffer {
     uint fluidQuadsDrawn;
+    //Three probe slots of seven floats: one water quad at detail 0, 2 and 3.
+    float fluidProbe[21];
 };
 #endif
 
@@ -92,6 +94,25 @@ void main() {
     (getQuadCornerPos(quad, cornerId));
 
     viewDistance = getQuadCornerPos(quad, cornerId).w;
+
+#ifdef VOXY_DEBUG_FLUID_QUAD_COUNT
+    //The first water quad of detail 0, 2 and 3 writes its numbers to the buffer Java
+    //already reads. A slot whose last value is 0 is still free.
+    if ((uint(VERT_ID)&3u)==0u && isFluidMarkerQuad(quadData[uint(VERT_ID)>>2])) {
+        int dbgDetail = int(round(log2(quad.lodScale)));
+        int dbgSlot = dbgDetail == 0 ? 0 : (dbgDetail == 2 ? 1 : (dbgDetail == 3 ? 2 : -1));
+        if (dbgSlot >= 0 && fluidProbe[dbgSlot*7+6] == 0.0) {
+            int o = dbgSlot*7;
+            fluidProbe[o+0] = quad.lodScale;
+            fluidProbe[o+1] = quad.basePoint.x;
+            fluidProbe[o+2] = quad.basePoint.y;
+            fluidProbe[o+3] = quad.basePoint.z;
+            fluidProbe[o+4] = gl_Position.x;
+            fluidProbe[o+5] = gl_Position.z;
+            fluidProbe[o+6] = gl_Position.w;
+        }
+    }
+#endif
 
 #ifdef VOXY_WATER_SCALE_100
     //Test only: a far quad is drawn a hundred times bigger about the camera, so a quad
