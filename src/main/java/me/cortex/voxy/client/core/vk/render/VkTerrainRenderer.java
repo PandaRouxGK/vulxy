@@ -821,11 +821,13 @@ public class VkTerrainRenderer {
                                             nx = Math.min(nx, cx); xx = Math.max(xx, cx);
                                             ny = Math.min(ny, cy); xy = Math.max(xy, cy);
                                         }
+                                        //Vulkan puts y=+1 at the TOP of the frame, so the
+                                        //row is (1 - (y/w*0.5+0.5))*height, not the reverse.
                                         this.probeBox = new float[] {
                                                 (nx * 0.5f + 0.5f) * this.probeSampleW,
-                                                (ny * 0.5f + 0.5f) * this.probeSampleH,
+                                                (1f - (xy * 0.5f + 0.5f)) * this.probeSampleH,
                                                 (xx * 0.5f + 0.5f) * this.probeSampleW,
-                                                (xy * 0.5f + 0.5f) * this.probeSampleH};
+                                                (1f - (ny * 0.5f + 0.5f)) * this.probeSampleH};
                                         me.cortex.voxy.common.Logger.info("Voxy waterbox min=("
                                                 + Math.round(this.probeBox[0]) + " " + Math.round(this.probeBox[1])
                                                 + ") max=(" + Math.round(this.probeBox[2]) + " "
