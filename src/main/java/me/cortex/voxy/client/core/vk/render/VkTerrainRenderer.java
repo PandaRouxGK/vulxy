@@ -406,6 +406,8 @@ public class VkTerrainRenderer {
         //switch that is set but never read is worse than no switch.
         //The fragment probe shares the vertex counter buffer, so it needs the same define.
         translucentDefs.defIf("VOXY_DEBUG_FLUID_QUAD_COUNT", FLUID_MARKER && VoxyDebugFluidStats.enabled());
+        //-Dvoxy.waterNoBorder=true: no quad takes the flat vanilla colour.
+        translucentDefs.defIf("VOXY_WATER_NO_BORDER", Boolean.getBoolean("voxy.waterNoBorder"));
         //-Dvoxy.waterDirectOut=true: a water fragment returns right after its colour.
         translucentDefs.defIf("VOXY_WATER_DIRECT_OUT", Boolean.getBoolean("voxy.waterDirectOut"));
         translucentDefs.def("WATER_BORDER_BAND", WATER_BORDER_BAND + ".0f");

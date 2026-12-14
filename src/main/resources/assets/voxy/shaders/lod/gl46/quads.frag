@@ -356,6 +356,11 @@ void main() {
         //textured water further out, so the two waters meet on one colour. The blend is
         //applied after computeColour, which multiplies the colour by the tint and light.
         waterBorder = 1.0 - smoothstep(256.0f, 256.0f + WATER_BORDER_BAND, viewDistance);
+        #ifdef VOXY_WATER_NO_BORDER
+        //-Dvoxy.waterNoBorder=true: no quad takes the flat vanilla colour, so the
+        //rings cannot alternate between two colours.
+        waterBorder = 0.0;
+        #endif
         #ifdef VOXY_DEBUG_WATER_INVISIBLE
         //-Dvoxy.debugWaterInvisible=true draws the water at alpha 0: whatever shows in
         //its place is the geometry that stands behind it. Sand or kelp under the sheet

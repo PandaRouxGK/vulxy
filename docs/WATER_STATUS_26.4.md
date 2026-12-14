@@ -59,10 +59,16 @@ Measured on `ocean_on.png`, rows 280 to 478, mean colour of each row:
   and 28 pixels, so the pattern follows the LOD section rings.
 - The largest jump between two neighbouring rows is **138**.
 
-Candidate tried and rejected: `-Dvoxy.waterBand=192` widens the border ramp from 64
-to 192 blocks. On `band192.png` the largest jump is **139** for 36 clear bands,
-against 138 before. It changes nothing, so it is **not** kept and the client runs
-without it.
+Two candidates, both measured and neither kept:
+
+- `-Dvoxy.waterBand=192` widens the border ramp from 64 to 192 blocks. On
+  `band192.png` the largest jump is **139** for 36 clear bands, against 138 before.
+  No gain, so it is not kept.
+- `-Dvoxy.waterNoBorder=true` stops every quad from taking the flat vanilla colour.
+  On `noborder.png` the largest jump falls to **109** with 60 transitions. The
+  border mix therefore explains about 29 of the 138, and the rest comes from the
+  tint and light of the quads themselves. 109 is far above the noise floor, so the
+  flag stays off by default and the delivered jar does not carry it.
 
 ## What is still open
 
