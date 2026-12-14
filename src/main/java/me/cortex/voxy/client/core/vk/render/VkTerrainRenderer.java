@@ -763,6 +763,14 @@ public class VkTerrainRenderer {
     /** Called once per frame by the render core, after the translucent pass and before the
      * composite, so no early return inside the passes can skip it. */
     public void renderFlatWaterFinal(VkViewport viewport) {
+        //Logged before every guard, so a skip names itself instead of looking like a silent pass.
+        int b = me.cortex.voxy.client.core.rendering.building.FlatWaterQuads.byteSize();
+        if ((this.flatWaterCalls++ % 120) == 0) {
+            me.cortex.voxy.common.Logger.info("Voxy flatwater state: bytes=" + b + " quads=" + (b / 24)
+                    + " pipeline=" + (this.flatWaterPipeline != null)
+                    + " buffer=" + (this.flatWaterBuffer != null)
+                    + " passFlag=" + FLAT_WATER_PASS);
+        }
         this.renderFlatWater(viewport);
     }
 
