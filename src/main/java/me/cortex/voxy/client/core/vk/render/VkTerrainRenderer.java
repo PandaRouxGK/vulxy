@@ -846,7 +846,7 @@ public class VkTerrainRenderer {
                                             + " " + MemoryUtil.memGetFloat(b + 24L) + ")");
                                     long hy = ptr + 236L + i * 20L;
                                     me.cortex.voxy.common.Logger.info("Voxy waterheight slot=" + i
-                                            + " baseY=" + MemoryUtil.memGetFloat(hy)
+                                            + " pointY=" + MemoryUtil.memGetFloat(hy)
                                             + " corners=" + (int) MemoryUtil.memGetFloat(hy + 4L)
                                             + "," + (int) MemoryUtil.memGetFloat(hy + 8L)
                                             + "," + (int) MemoryUtil.memGetFloat(hy + 12L)

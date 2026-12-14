@@ -121,6 +121,7 @@ void main() {
     if ((uint(VERT_ID)&3u)==0u && isFluidMarkerQuad(quadData[uint(VERT_ID)>>2])) {
         int dbgDetail = int(round(log2(quad.lodScale)));
         int dbgSlot = dbgDetail == 0 ? 0 : (dbgDetail == 2 ? 1 : (dbgDetail == 3 ? 2 : -1));
+        vec2 cornerBitsDbg = vec2(uvec2((uint(VERT_ID)&3u)>>1u, uint(VERT_ID)&1u));
         if (dbgSlot >= 0 && fluidProbe[dbgSlot*7+6] == 0.0) {
             int o = dbgSlot*7;
             fluidProbe[o+0] = quad.lodScale;
@@ -130,7 +131,11 @@ void main() {
             fluidProbe[o+4] = gl_Position.x;
             fluidProbe[o+5] = gl_Position.y;
             fluidProbe[o+6] = gl_Position.w;
-            probeY[dbgSlot*5+0] = quad.basePoint.y;
+            //The corner point exactly as getQuadCornerPos builds it, before MVP:
+            //no matrix inverse and no field of view in this number.
+            vec3 dbgPoint = quad.basePoint + swizzelDataAxis(quad.axis,
+                    vec3(quad.quadSizeAddin*vec2(cornerBitsDbg)*quad.lodScale, 0));
+            probeY[dbgSlot*5+0] = dbgPoint.y;
             for (int pc = 0; pc < 4; pc++) {
                 probeY[dbgSlot*5+1+pc] = float(((quad.fluidCornerHeights>>(uint(pc)*3u))&7u)+1u);
             }
