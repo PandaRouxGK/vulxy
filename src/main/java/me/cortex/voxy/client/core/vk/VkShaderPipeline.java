@@ -127,6 +127,9 @@ public final class VkShaderPipeline {
             stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(fragModule).pName(stack.UTF8("main"));
 
             var vertexInput = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default();//vertex pulling
+            me.cortex.voxy.common.Logger.info("Voxy pipeline " + d.name + " vertex input: bindings="
+                    + vertexInput.vertexBindingDescriptionCount() + " attributes="
+                    + vertexInput.vertexAttributeDescriptionCount());
             //MoltenVK/Metal cannot disable primitive restart for strip/fan topologies (VK_ERROR_FEATURE_NOT_PRESENT),
             //so enable it for those. It must stay VK_FALSE for list topologies (spec VUID-...-topology-06252 without
             //primitiveTopologyListRestart). Restart has no effect on our non-indexed strip draws, so this is safe.
