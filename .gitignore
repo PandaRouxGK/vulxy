@@ -5,3 +5,6 @@
 /run/
 /out/
 /logs/
+
+# Captures are test artefacts: keep them out of the history.
+captures/
