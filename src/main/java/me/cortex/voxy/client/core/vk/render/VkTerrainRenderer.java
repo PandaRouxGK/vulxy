@@ -114,7 +114,9 @@ public class VkTerrainRenderer {
     //1x1 readback of colourSSAO at the pixel the far water probe lands on. Its alpha
     //is the mask the compositor reads (1 where a LOD pixel is present, 0 elsewhere).
     private final VkBuffer probeTexelBuffer;
-    private int probePx = -1, probePy = -1, probeSampleW = 1, probeSampleH = 1;
+    private int probeSampleW = 1, probeSampleH = 1;
+    //minX,minY,maxX,maxY of the detail-2 water quad, in pixels; null until known.
+    private float[] probeBox;
     private boolean probeTexelDone;
     //-Dvoxy.debugTranslucentTint=r,g,b paints every fragment of the translucent
     // terrain pass a flat colour. Magenta where the old blue was means this pass
@@ -154,7 +156,7 @@ public class VkTerrainRenderer {
         //4 bytes for the quad count, then 21 floats: three water probe slots (lodScale,
         //base xy,z, clip x,z,w), read back with the count.
         this.translucentWaterQuadCounter = new VkBuffer(ctx, 256).zero();
-        this.probeTexelBuffer = new VkBuffer(ctx, 8, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
+        this.probeTexelBuffer = new VkBuffer(ctx, 64, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
 
         //Shared index buffer: u16 quad pattern + u16 cube indices at CUBE_INDEX_OFFSET
         this.indexBuffer = new VkBuffer(ctx, SharedIndexBuffer.CUBE_INDEX_OFFSET + 6 * 2 * 3 * 2L);
@@ -798,7 +800,7 @@ public class VkTerrainRenderer {
             if ((this.waterQuadStatsFrame++ % 20) == 0) {
                 this.probeSampleW = viewport.width;
                 this.probeSampleH = viewport.height;
-                this.downloadStream.download(this.translucentWaterQuadCounter, 0, 200,
+                this.downloadStream.download(this.translucentWaterQuadCounter, 0, 240,
                         (ptr, size) -> {
                             VoxyDebugFluidStats.waterQuadsDrawn(MemoryUtil.memGetInt(ptr));
                             if (MemoryUtil.memGetFloat(ptr + 4L + 42L * 4L) != 0.0f) {
@@ -809,14 +811,25 @@ public class VkTerrainRenderer {
                                 long b = ptr + 4L + i * 28L;
                                 if (i < 3) {
                                     if (MemoryUtil.memGetFloat(b + 24L) == 0.0f) continue;
-                                    if (i == 1) {
-                                        float w = MemoryUtil.memGetFloat(b + 24L);
-                                        if (w > 1.0f) {
-                                            this.probePx = (int) ((MemoryUtil.memGetFloat(b + 16L) / w * 0.5f + 0.5f)
-                                                    * this.probeSampleW);
-                                            this.probePy = (int) ((MemoryUtil.memGetFloat(b + 20L) / w * 0.5f + 0.5f)
-                                                    * this.probeSampleH);
+                                    if (i == 1 && this.probeBox == null
+                                            && MemoryUtil.memGetInt(ptr + 200L) != 0) {
+                                        //Four normalised corners -> the quad's pixel box.
+                                        float nx = 2f, ny = 2f, xx = -2f, xy = -2f;
+                                        for (int c = 0; c < 4; c++) {
+                                            float cx = MemoryUtil.memGetFloat(ptr + 204L + c * 8L);
+                                            float cy = MemoryUtil.memGetFloat(ptr + 208L + c * 8L);
+                                            nx = Math.min(nx, cx); xx = Math.max(xx, cx);
+                                            ny = Math.min(ny, cy); xy = Math.max(xy, cy);
                                         }
+                                        this.probeBox = new float[] {
+                                                (nx * 0.5f + 0.5f) * this.probeSampleW,
+                                                (ny * 0.5f + 0.5f) * this.probeSampleH,
+                                                (xx * 0.5f + 0.5f) * this.probeSampleW,
+                                                (xy * 0.5f + 0.5f) * this.probeSampleH};
+                                        me.cortex.voxy.common.Logger.info("Voxy waterbox min=("
+                                                + Math.round(this.probeBox[0]) + " " + Math.round(this.probeBox[1])
+                                                + ") max=(" + Math.round(this.probeBox[2]) + " "
+                                                + Math.round(this.probeBox[3]) + ")");
                                     }
                                     me.cortex.voxy.common.Logger.info("Voxy waterprobe slot=" + i
                                             + " lodScale=" + MemoryUtil.memGetFloat(b)
@@ -850,10 +863,20 @@ public class VkTerrainRenderer {
      * after the translucent draw. Its alpha is the compositor mask at that pixel.
      */
     private void probeTexel(VkViewport viewport) {
-        if (this.probeTexelDone || this.probePx < 0) return;
+        if (this.probeTexelDone || this.probeBox == null) return;
         this.probeTexelDone = true;
-        int px = Math.max(0, Math.min(viewport.colourSSAO.width - 1, this.probePx));
-        int py = Math.max(0, Math.min(viewport.colourSSAO.height - 1, this.probePy));
+        //Nine pixels inside the quad: 25, 50 and 75 percent along both edges.
+        int[][] grid = new int[9][2];
+        for (int gy = 0; gy < 3; gy++) {
+            for (int gx = 0; gx < 3; gx++) {
+                float fx = 0.25f + 0.25f * gx;
+                float fy = 0.25f + 0.25f * gy;
+                int px = Math.round(this.probeBox[0] + (this.probeBox[2] - this.probeBox[0]) * fx);
+                int py = Math.round(this.probeBox[1] + (this.probeBox[3] - this.probeBox[1]) * fy);
+                grid[gy * 3 + gx][0] = Math.max(0, Math.min(viewport.colourSSAO.width - 1, px));
+                grid[gy * 3 + gx][1] = Math.max(0, Math.min(viewport.colourSSAO.height - 1, py));
+            }
+        }
         var img = viewport.colourSSAO;
         img.transition(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
@@ -863,20 +886,27 @@ public class VkTerrainRenderer {
                     .bufferOffset(0).bufferRowLength(0).bufferImageHeight(0);
             region.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
                     .mipLevel(0).baseArrayLayer(0).layerCount(1);
-            region.imageOffset().set(px, py, 0);
+            region.imageOffset().set(0, 0, 0);
             region.imageExtent().set(1, 1, 1);
-            vkCmdCopyImageToBuffer(this.ctx.cmd(), img.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                    this.probeTexelBuffer.buffer, region);
+            for (int i = 0; i < 9; i++) {
+                region.bufferOffset(i * 4L);
+                region.imageOffset().set(grid[i][0], grid[i][1], 0);
+                vkCmdCopyImageToBuffer(this.ctx.cmd(), img.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        this.probeTexelBuffer.buffer, region);
+            }
         }
         img.transition(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                 VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT,
                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                 VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
-        this.downloadStream.download(this.probeTexelBuffer, 0, 4, (ptr, size) -> {
-            int v = MemoryUtil.memGetInt(ptr);
-            me.cortex.voxy.common.Logger.info("Voxy watertexel px=" + px + " py=" + py
-                    + " rgba=(" + (v & 0xFF) + " " + ((v >> 8) & 0xFF) + " " + ((v >> 16) & 0xFF)
-                    + " " + ((v >> 24) & 0xFF) + ") mask=" + ((v >> 24) & 0xFF));
+        this.downloadStream.download(this.probeTexelBuffer, 0, 36, (ptr, size) -> {
+            for (int i = 0; i < 9; i++) {
+                int v = MemoryUtil.memGetInt(ptr + i * 4L);
+                me.cortex.voxy.common.Logger.info("Voxy watergrid i=" + i
+                        + " px=" + grid[i][0] + " py=" + grid[i][1]
+                        + " rgba=(" + (v & 0xFF) + " " + ((v >> 8) & 0xFF) + " " + ((v >> 16) & 0xFF)
+                        + " " + ((v >> 24) & 0xFF) + ")");
+            }
         });
     }
 

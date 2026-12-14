@@ -38,8 +38,12 @@
 //so the log can say how many water quads the draw received after culling.
 layout(binding = 11, std430) restrict buffer FluidQuadCountBuffer {
     uint fluidQuadsDrawn;
-    //Three probe slots of seven floats: one water quad at detail 0, 2 and 3.
-    float fluidProbe[21];
+    //Six probe slots of seven floats (same size as the fragment probe), then the
+    //lock and the corners of the detail-2 quad.
+    float fluidProbe[49];
+    //Lock + the four screen corners (x/w, y/w) of the first detail-2 water quad.
+    uint probeLock;
+    float probeCorners[8];
 };
 #endif
 
@@ -110,6 +114,18 @@ void main() {
             fluidProbe[o+4] = gl_Position.x;
             fluidProbe[o+5] = gl_Position.y;
             fluidProbe[o+6] = gl_Position.w;
+        }
+        //Lock the first detail-2 water quad of this draw, then let its four corners
+        //write their own normalised screen pair. The CPU then knows the real box.
+        uint qid = uint(VERT_ID)>>2;
+        if ((uint(VERT_ID)&3u)==0u && dbgDetail == 2) {
+            atomicCompSwap(probeLock, 0u, qid + 1u);
+        }
+        if (probeLock == qid + 1u) {
+            uint c = uint(VERT_ID)&3u;
+            float iw = gl_Position.w > 0.0001 ? 1.0/gl_Position.w : 0.0;
+            probeCorners[c*2+0] = gl_Position.x*iw;
+            probeCorners[c*2+1] = gl_Position.y*iw;
         }
     }
 #endif
