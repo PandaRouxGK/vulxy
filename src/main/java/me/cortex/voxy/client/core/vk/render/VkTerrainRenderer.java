@@ -111,6 +111,11 @@ public class VkTerrainRenderer {
     private int waterQuadStatsFrame;
     //One uint the translucent vertex shader adds to, per marked quad (debug only).
     private final VkBuffer translucentWaterQuadCounter;
+    //1x1 readback of colourSSAO at the pixel the far water probe lands on. Its alpha
+    //is the mask the compositor reads (1 where a LOD pixel is present, 0 elsewhere).
+    private final VkBuffer probeTexelBuffer;
+    private int probePx = -1, probePy = -1, probeSampleW = 1, probeSampleH = 1;
+    private boolean probeTexelDone;
     //-Dvoxy.debugTranslucentTint=r,g,b paints every fragment of the translucent
     // terrain pass a flat colour. Magenta where the old blue was means this pass
     // draws that water and the fault is in its colour or alpha; no magenta means
@@ -149,6 +154,7 @@ public class VkTerrainRenderer {
         //4 bytes for the quad count, then 21 floats: three water probe slots (lodScale,
         //base xy,z, clip x,z,w), read back with the count.
         this.translucentWaterQuadCounter = new VkBuffer(ctx, 256).zero();
+        this.probeTexelBuffer = new VkBuffer(ctx, 8, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
 
         //Shared index buffer: u16 quad pattern + u16 cube indices at CUBE_INDEX_OFFSET
         this.indexBuffer = new VkBuffer(ctx, SharedIndexBuffer.CUBE_INDEX_OFFSET + 6 * 2 * 3 * 2L);
@@ -783,12 +789,15 @@ public class VkTerrainRenderer {
         //pipeline apart from empty geometry.
         var passPipeline = Boolean.getBoolean("voxy.directDrawOpaque") ? this.terrainOpaque : this.terrainTranslucent;
         this.renderTerrain(viewport, viewport.colourSSAO, passPipeline, TRANSLUCENT_OFFSET * 5L * 4, 4 * 4, maxDraw, false);
+        this.probeTexel(viewport);
         if (countWater) {
             //The copy is queued right after the draw and before next frame's zeroing, so
             //the value read is this frame's count even if the callback lands later.
             this.ctx.barrier(VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                     VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
             if ((this.waterQuadStatsFrame++ % 20) == 0) {
+                this.probeSampleW = viewport.width;
+                this.probeSampleH = viewport.height;
                 this.downloadStream.download(this.translucentWaterQuadCounter, 0, 200,
                         (ptr, size) -> {
                             VoxyDebugFluidStats.waterQuadsDrawn(MemoryUtil.memGetInt(ptr));
@@ -800,6 +809,15 @@ public class VkTerrainRenderer {
                                 long b = ptr + 4L + i * 28L;
                                 if (i < 3) {
                                     if (MemoryUtil.memGetFloat(b + 24L) == 0.0f) continue;
+                                    if (i == 1) {
+                                        float w = MemoryUtil.memGetFloat(b + 24L);
+                                        if (w > 1.0f) {
+                                            this.probePx = (int) ((MemoryUtil.memGetFloat(b + 16L) / w * 0.5f + 0.5f)
+                                                    * this.probeSampleW);
+                                            this.probePy = (int) ((MemoryUtil.memGetFloat(b + 20L) / w * 0.5f + 0.5f)
+                                                    * this.probeSampleH);
+                                        }
+                                    }
                                     me.cortex.voxy.common.Logger.info("Voxy waterprobe slot=" + i
                                             + " lodScale=" + MemoryUtil.memGetFloat(b)
                                             + " base=(" + MemoryUtil.memGetFloat(b + 4L)
@@ -825,6 +843,41 @@ public class VkTerrainRenderer {
                         });
             }
         }
+    }
+
+    /**
+     * Copies the one colourSSAO texel the far water probe lands on, once per run, right
+     * after the translucent draw. Its alpha is the compositor mask at that pixel.
+     */
+    private void probeTexel(VkViewport viewport) {
+        if (this.probeTexelDone || this.probePx < 0) return;
+        this.probeTexelDone = true;
+        int px = Math.max(0, Math.min(viewport.colourSSAO.width - 1, this.probePx));
+        int py = Math.max(0, Math.min(viewport.colourSSAO.height - 1, this.probePy));
+        var img = viewport.colourSSAO;
+        img.transition(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+        try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
+            var region = org.lwjgl.vulkan.VkBufferImageCopy.calloc(1, stack)
+                    .bufferOffset(0).bufferRowLength(0).bufferImageHeight(0);
+            region.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
+                    .mipLevel(0).baseArrayLayer(0).layerCount(1);
+            region.imageOffset().set(px, py, 0);
+            region.imageExtent().set(1, 1, 1);
+            vkCmdCopyImageToBuffer(this.ctx.cmd(), img.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                    this.probeTexelBuffer.buffer, region);
+        }
+        img.transition(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+        this.downloadStream.download(this.probeTexelBuffer, 0, 4, (ptr, size) -> {
+            int v = MemoryUtil.memGetInt(ptr);
+            me.cortex.voxy.common.Logger.info("Voxy watertexel px=" + px + " py=" + py
+                    + " rgba=(" + (v & 0xFF) + " " + ((v >> 8) & 0xFF) + " " + ((v >> 16) & 0xFF)
+                    + " " + ((v >> 24) & 0xFF) + ") mask=" + ((v >> 24) & 0xFF));
+        });
     }
 
     /** Draws the recorded flat ocean quads, one instance of six vertices per quad. */
@@ -1002,6 +1055,7 @@ public class VkTerrainRenderer {
         this.uniform.free();
         this.distanceCountBuffer.free();
         this.translucentWaterQuadCounter.free();
+        this.probeTexelBuffer.free();
         this.indexBuffer.free();
     }
 }

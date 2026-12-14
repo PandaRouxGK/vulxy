@@ -108,7 +108,7 @@ void main() {
             fluidProbe[o+2] = quad.basePoint.y;
             fluidProbe[o+3] = quad.basePoint.z;
             fluidProbe[o+4] = gl_Position.x;
-            fluidProbe[o+5] = gl_Position.z;
+            fluidProbe[o+5] = gl_Position.y;
             fluidProbe[o+6] = gl_Position.w;
         }
     }

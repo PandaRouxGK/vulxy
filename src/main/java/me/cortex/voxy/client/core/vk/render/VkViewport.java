@@ -71,7 +71,9 @@ public class VkViewport extends Viewport<VkViewport> {
                 VK_IMAGE_ASPECT_COLOR_BIT, false);
         this.colourSSAO = new VkImage2D(this.ctx, this.width, this.height, 1,
                 VK_FORMAT_R8G8B8A8_UNORM,
-                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT,
+                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT
+                        //-Dvoxy.debugFluidMarker=true copies one texel of this image back.
+                        | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                 VK_IMAGE_ASPECT_COLOR_BIT, false);
         this.depthStencil = new VkImage2D(this.ctx, this.width, this.height, 1,
                 VK_FORMAT_D32_SFLOAT_S8_UINT,
