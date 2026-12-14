@@ -168,6 +168,8 @@ vec4 computeColour(vec2 texturePos, vec4 colour) {
 layout(binding = 11, std430) restrict buffer FluidQuadCountBufferFrag {
     uint fluidQuadsDrawn;
     float fluidProbe[49];
+    //One slot per LOD level (0..4): level, rgba, and the light of the quad.
+    float levelProbe[35];
 };
 #endif
 
@@ -376,6 +378,23 @@ void main() {
     colour.rgb = mix(colour.rgb, vec3(0.33f, 0.41f, 0.70f), waterBorder);
     #endif
     outColour = colour;
+
+#ifdef VOXY_DEBUG_FLUID_QUAD_COUNT
+    //The colour a water quad really sends, per LOD level, with its light term.
+    if (isFluidQuad && !WATER_NO_REJECT) {
+        uint lvl = (interData.w>>13)&7u;
+        if (lvl < 5u && levelProbe[lvl*7] == 0.0) {
+            int lo = int(lvl)*7;
+            levelProbe[lo+0] = float(lvl);
+            levelProbe[lo+1] = outColour.r;
+            levelProbe[lo+2] = outColour.g;
+            levelProbe[lo+3] = outColour.b;
+            levelProbe[lo+4] = outColour.a;
+            levelProbe[lo+5] = float((interData.y>>24)&0xFFu)/255.0;
+            levelProbe[lo+6] = 1.0;
+        }
+    }
+#endif
 
 #ifdef VOXY_DEBUG_FLUID_QUAD_COUNT
     //One slot per distance band (near, ~200, ~348), first water fragment only.

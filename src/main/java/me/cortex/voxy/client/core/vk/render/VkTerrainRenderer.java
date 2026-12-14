@@ -802,12 +802,23 @@ public class VkTerrainRenderer {
             if ((this.waterQuadStatsFrame++ % 20) == 0) {
                 this.probeSampleW = viewport.width;
                 this.probeSampleH = viewport.height;
-                this.downloadStream.download(this.translucentWaterQuadCounter, 0, 304,
+                this.downloadStream.download(this.translucentWaterQuadCounter, 0, 448,
                         (ptr, size) -> {
                             VoxyDebugFluidStats.waterQuadsDrawn(MemoryUtil.memGetInt(ptr));
                             me.cortex.voxy.common.Logger.info("Voxy waterfar far="
                                     + MemoryUtil.memGetInt(ptr + 296L) + " inframe="
                                     + MemoryUtil.memGetInt(ptr + 300L));
+                            for (int l = 0; l < 5; l++) {
+                                long b = ptr + 304L + l * 28L;
+                                if (MemoryUtil.memGetFloat(b + 24L) == 0.0f) continue;
+                                me.cortex.voxy.common.Logger.info("Voxy waterlevel lvl="
+                                        + (int) MemoryUtil.memGetFloat(b)
+                                        + " rgb=(" + Math.round(MemoryUtil.memGetFloat(b + 4L) * 255f)
+                                        + " " + Math.round(MemoryUtil.memGetFloat(b + 8L) * 255f)
+                                        + " " + Math.round(MemoryUtil.memGetFloat(b + 12L) * 255f)
+                                        + ") a=" + MemoryUtil.memGetFloat(b + 16L)
+                                        + " light=" + MemoryUtil.memGetFloat(b + 20L));
+                            }
                             if (MemoryUtil.memGetFloat(ptr + 4L + 42L * 4L) != 0.0f) {
                                 me.cortex.voxy.common.Logger.info("Voxy waterface: face="
                                         + (int) (MemoryUtil.memGetFloat(ptr + 4L + 42L * 4L) - 1.0f));
