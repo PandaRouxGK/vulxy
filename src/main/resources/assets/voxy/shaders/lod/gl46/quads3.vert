@@ -44,6 +44,8 @@ layout(binding = 11, std430) restrict buffer FluidQuadCountBuffer {
     //Lock + the four screen corners (x/w, y/w) of the first detail-2 water quad.
     uint probeLock;
     float probeCorners[8];
+    //Per probed quad: base point Y, then the four corner heights in eighths.
+    float probeY[15];
 };
 #endif
 
@@ -114,6 +116,10 @@ void main() {
             fluidProbe[o+4] = gl_Position.x;
             fluidProbe[o+5] = gl_Position.y;
             fluidProbe[o+6] = gl_Position.w;
+            probeY[dbgSlot*5+0] = quad.basePoint.y;
+            for (int pc = 0; pc < 4; pc++) {
+                probeY[dbgSlot*5+1+pc] = float(((quad.fluidCornerHeights>>(uint(pc)*3u))&7u)+1u);
+            }
         }
         //Lock the first detail-2 water quad of this draw, then let its four corners
         //write their own normalised screen pair. The CPU then knows the real box.

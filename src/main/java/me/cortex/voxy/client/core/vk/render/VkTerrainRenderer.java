@@ -155,7 +155,7 @@ public class VkTerrainRenderer {
         this.distanceCountBuffer = new VkBuffer(ctx, 1024L * 4 + VkViewport.TRANSLUCENT_DRAW_COUNT * 4L).zero();
         //4 bytes for the quad count, then 21 floats: three water probe slots (lodScale,
         //base xy,z, clip x,z,w), read back with the count.
-        this.translucentWaterQuadCounter = new VkBuffer(ctx, 256).zero();
+        this.translucentWaterQuadCounter = new VkBuffer(ctx, 512).zero();
         this.probeTexelBuffer = new VkBuffer(ctx, 64, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
 
         //Shared index buffer: u16 quad pattern + u16 cube indices at CUBE_INDEX_OFFSET
@@ -780,7 +780,7 @@ public class VkTerrainRenderer {
         if (countWater) {
             //Zero the counter, then draw: the vertex shader adds one per marked quad,
             //so the number is the water quads this draw received after culling.
-            vkCmdFillBuffer(this.ctx.cmd(), this.translucentWaterQuadCounter.buffer, 0, 252, 0);
+            vkCmdFillBuffer(this.ctx.cmd(), this.translucentWaterQuadCounter.buffer, 0, 508, 0);
             this.ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
         }
@@ -800,7 +800,7 @@ public class VkTerrainRenderer {
             if ((this.waterQuadStatsFrame++ % 20) == 0) {
                 this.probeSampleW = viewport.width;
                 this.probeSampleH = viewport.height;
-                this.downloadStream.download(this.translucentWaterQuadCounter, 0, 240,
+                this.downloadStream.download(this.translucentWaterQuadCounter, 0, 296,
                         (ptr, size) -> {
                             VoxyDebugFluidStats.waterQuadsDrawn(MemoryUtil.memGetInt(ptr));
                             if (MemoryUtil.memGetFloat(ptr + 4L + 42L * 4L) != 0.0f) {
@@ -839,6 +839,13 @@ public class VkTerrainRenderer {
                                             + ") clip=(" + MemoryUtil.memGetFloat(b + 16L)
                                             + " " + MemoryUtil.memGetFloat(b + 20L)
                                             + " " + MemoryUtil.memGetFloat(b + 24L) + ")");
+                                    long hy = ptr + 236L + i * 20L;
+                                    me.cortex.voxy.common.Logger.info("Voxy waterheight slot=" + i
+                                            + " baseY=" + MemoryUtil.memGetFloat(hy)
+                                            + " corners=" + (int) MemoryUtil.memGetFloat(hy + 4L)
+                                            + "," + (int) MemoryUtil.memGetFloat(hy + 8L)
+                                            + "," + (int) MemoryUtil.memGetFloat(hy + 12L)
+                                            + "," + (int) MemoryUtil.memGetFloat(hy + 16L));
                                 } else {
                                     if (MemoryUtil.memGetFloat(b) == 0.0f
                                             && MemoryUtil.memGetFloat(b + 4L) == 0.0f
