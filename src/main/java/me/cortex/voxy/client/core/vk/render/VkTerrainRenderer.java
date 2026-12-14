@@ -230,7 +230,9 @@ public class VkTerrainRenderer {
         //-Dvoxy.flatWaterStencil=false: drop the stencil test too, on the live path.
         flatDesc.stencilTestEqual1 = Boolean.parseBoolean(System.getProperty("voxy.flatWaterStencil", "true"));
         flatDesc.stencilWriteAlways1 = false;
-        this.flatWaterPipeline = new VkShaderPipeline(this.ctx, flatDesc);
+        //The pipeline itself is built later, as a clone of the working translucent description.
+        this.flatVertSrc = flatDesc.vertGlsl;
+        this.flatFragSrc = flatDesc.fragGlsl;
         this.flatWaterBuffer = new VkBuffer(this.ctx, 24L * 200_000);
 
         this.translucentGen = new VkShaderPipeline(ctx, "buildtranslucents.comp",
@@ -474,6 +476,31 @@ public class VkTerrainRenderer {
         }
         translucent.bindings = bindings;
         this.terrainTranslucent = new VkShaderPipeline(this.ctx, translucent);
+        //Flat ocean: a clone of the description just built, so no field can be silently missing.
+        //Only the shaders, the name and the bindings differ from the translucent pass.
+        if (this.flatWaterPipeline == null && this.flatVertSrc != null) {
+            var flat = new VkShaderPipeline.GfxDesc();
+            flat.name = "flatwater";
+            flat.vertGlsl = this.flatVertSrc;
+            flat.fragGlsl = this.flatFragSrc;
+            flat.colorFormat = translucent.colorFormat;
+            flat.depthFormat = translucent.depthFormat;
+            flat.stencilFormat = translucent.stencilFormat;
+            flat.depthTest = translucent.depthTest;
+            flat.depthWrite = false;
+            flat.depthCompare = translucent.depthCompare;
+            flat.blend = false;
+            flat.stencilTestEqual1 = translucent.stencilTestEqual1;
+            flat.stencilWriteAlways1 = false;
+            flat.topology = translucent.topology;
+            flat.colorWrite = true;
+            flat.bindings = java.util.List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1));
+            this.flatWaterPipeline = new VkShaderPipeline(this.ctx, flat);
+            me.cortex.voxy.common.Logger.info("Voxy flatwater clone: colourFormat=" + flat.colorFormat
+                    + " depthFormat=" + flat.depthFormat + " topology=" + flat.topology
+                    + " blend=" + flat.blend + " depthTest=" + flat.depthTest
+                    + " stencil=" + flat.stencilTestEqual1);
+        }
         //Only claim the pass is painted when the define really is in the shader.
         if (translucentTint != null) {
             VoxyDebugPassTint.painted(VoxyDebugPassTint.Pass.TRANSLUCENT);
@@ -679,6 +706,8 @@ public class VkTerrainRenderer {
             Boolean.parseBoolean(System.getProperty("voxy.flatWaterPass", "true"));
     private int flatWaterCalls;
     private int pathCalls;
+    private String flatVertSrc;
+    private String flatFragSrc;
     /** Set just before the opaque terrain pass: the flat water is drawn inside that pass's scope. */
     private boolean flatWaterPending;
     private VkShaderPipeline flatWaterPipeline;
