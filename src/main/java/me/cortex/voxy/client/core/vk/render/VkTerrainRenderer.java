@@ -816,6 +816,9 @@ public class VkTerrainRenderer {
                     .ssbo(1, this.flatWaterBuffer)
                     .push(cmd);
         }
+        int fb = me.cortex.voxy.client.core.rendering.building.FlatWaterQuads.byteSize();
+        me.cortex.voxy.common.Logger.info("Voxy flatwater draw: quads=" + quads + " bytes=" + fb
+                + " firstVertex=0 vertices=6 instances=" + quads);
         org.lwjgl.vulkan.VK10.vkCmdDraw(cmd, 6, quads, 0, 0);
     }
 

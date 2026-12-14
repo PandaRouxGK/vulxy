@@ -3,9 +3,10 @@
 layout(location = 0) out vec4 outColour;
 
 void main() {
+    //Probe, unconditional for one run: if this shows nothing, the fault is the attachment or the
+    //draw itself, not the tint or the fragment shader.
+    outColour = vec4(0.0, 1.0, 0.0, 1.0);
 #ifdef VOXY_FLATWATER_TINT
-    //Probe: pure green, a colour no other Voxy path uses, so the counter cannot confuse
-    //this pass with the magenta test tint of the old water path.
     outColour = vec4(0.0, 1.0, 0.0, 1.0);
 #else
     //Open sea seen from far away: one blue, no texture, no mip, no blending.
