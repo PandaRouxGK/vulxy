@@ -703,7 +703,7 @@ public class VkTerrainRenderer {
     private static final boolean DEBUG_DIRECT_DRAW = Boolean.getBoolean("voxy.directDrawTest");
     //Flat ocean pass: one quad per section at sea level, drawn after the terrain passes.
     private static final boolean FLAT_WATER_PASS =
-            Boolean.parseBoolean(System.getProperty("voxy.flatWaterPass", "true"));
+            Boolean.parseBoolean(System.getProperty("voxy.flatWaterPass", "false"));
     private int flatWaterCalls;
     private int pathCalls;
     private String flatVertSrc;

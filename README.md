@@ -101,3 +101,11 @@ machine du rapport d'eau (Arc B580 sous Windows).
 
 Rien n'est fusionné dans la branche par défaut. Ce fork vit sur `port/26.4`, et le
 README décrit cet état, pas une version publiée.
+
+## Flat water pass (unfinished)
+
+The flat ocean pass (`me.cortex.voxy.client.core.rendering.building.FlatWaterQuads`, shaders in
+`assets/voxy/shaders/flatwater/`) records four flat quads per cooked water section and draws them into
+`viewport.colourSSAO`. It is **off by default** (`-Dvoxy.flatWaterPass=true` to enable) and it is
+**unfinished**: with 1 304 instances, a cloned pipeline, no depth or stencil test and an unconditional
+fragment, it still paints no pixel. Do not rely on it.
