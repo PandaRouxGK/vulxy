@@ -227,7 +227,8 @@ public class VkTerrainRenderer {
         flatDesc.blend = false;
         //Same stencil as the LOD terrain: the compositor only copies pixels the terrain marked with
         //1, so the flat water draws where that mark is and never marks vanilla pixels itself.
-        flatDesc.stencilTestEqual1 = true;
+        //-Dvoxy.flatWaterStencil=false: drop the stencil test too, on the live path.
+        flatDesc.stencilTestEqual1 = Boolean.parseBoolean(System.getProperty("voxy.flatWaterStencil", "true"));
         flatDesc.stencilWriteAlways1 = false;
         this.flatWaterPipeline = new VkShaderPipeline(this.ctx, flatDesc);
         this.flatWaterBuffer = new VkBuffer(this.ctx, 24L * 200_000);
