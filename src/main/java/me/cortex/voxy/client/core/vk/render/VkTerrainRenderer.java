@@ -830,6 +830,10 @@ public class VkTerrainRenderer {
         this.beginRendering(cmd, viewport, viewport.colourSSAO);
         this.drawFlatWater(cmd, viewport, quads);
         this.ctx.passes().end(cmd);
+        //Make the attachment writes visible to the compositor's sampled read.
+        this.ctx.barrier(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
     }
 
     /** The flat draw alone: pipeline, window, scissor and one instanced draw in the open scope. */
