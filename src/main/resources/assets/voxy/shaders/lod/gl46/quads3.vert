@@ -89,8 +89,8 @@ void main() {
     taaOffset = taaShift();
 
     QuadData quad;
-    uvec2 pos = positionBuffer[BASE_INSTANCE];
-    setupQuad(quad, quadData[uint(VERT_ID)>>2], pos, (VERT_ID&3) == 1);
+    uvec4 pos4 = positionBuffer[BASE_INSTANCE];
+    setupQuad(quad, quadData[uint(VERT_ID)>>2], pos4.xy, (VERT_ID&3) == 1, pos4.z);
 
     uint cornerId = VERT_ID&3;
 
@@ -139,7 +139,8 @@ void main() {
             //this is the world height, directly comparable to the sea level.
             probeY[dbgSlot*5+0] = dbgPoint.y + float(baseSectionPos.y<<5);
             for (int pc = 0; pc < 4; pc++) {
-                probeY[dbgSlot*5+1+pc] = float(((quad.fluidCornerHeights>>(uint(pc)*3u))&7u)+1u);
+                uint pd = pc==0 ? quad.fluidDrops.x : pc==1 ? quad.fluidDrops.y : pc==2 ? quad.fluidDrops.z : quad.fluidDrops.w;
+                probeY[dbgSlot*5+1+pc] = float(pd);
             }
         }
         //Lock the first detail-2 water quad of this draw, then let its four corners

@@ -517,7 +517,7 @@ public class VkTerrainRenderer {
         //every later fragment of the pass fails the test. The setup pass rewrites the
         //stencil every frame, so nothing carries over.
         //-Dvoxy.waterOnce=false keeps the plain equal test.
-        boolean waterOnce = Boolean.parseBoolean(System.getProperty("voxy.waterOnce", "true"));
+        boolean waterOnce = Boolean.parseBoolean(System.getProperty("voxy.waterOnce", "false"));
         translucent.stencilConsumeOnce = !noStencil && waterOnce;
         translucent.stencilTestEqual1 = !noStencil && !waterOnce;
         if (waterOnce) {

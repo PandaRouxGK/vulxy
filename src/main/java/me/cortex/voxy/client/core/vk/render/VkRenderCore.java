@@ -3,6 +3,7 @@ package me.cortex.voxy.client.core.vk.render;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.client.core.RenderProperties;
+import me.cortex.voxy.client.core.VanillaFog;
 import me.cortex.voxy.client.core.VoxyRenderSystem;
 import me.cortex.voxy.client.core.model.ModelBakerySubsystem;
 import me.cortex.voxy.client.core.rendering.RenderDistanceTracker;
@@ -266,20 +267,33 @@ public class VkRenderCore {
 
             var viewport = this.viewportSelector.getViewport();
             var voxyProjection = VoxyRenderSystem.computeProjectionMat(this.properties, matrices.projection());
-            //Vanilla fog ends at Minecraft's render distance, 256 blocks by default. Voxy draws
-            //far past that, so everything beyond 256 blocks was fogged to the sky colour and the
-            //LOD sea read as missing: the magenta probe showed nothing past 217 blocks while the
-            //sections were there. Stretch the fog to Voxy's own distance.
-            float fogScale = 1.0f;
+            //One fog: the vanilla chunks carry no environmental fog (MixinFogRenderer
+            //removed it) and Voxy applies the fog to the LOD only. The LOD starts at the
+            //vanilla render distance with no fog, so the two surfaces meet without a
+            //step, and reaches the fog colour at the LOD edge (never past the vanilla
+            //fog end), so the LOD fades into the sky instead of ending on a hard edge.
+            //A close fog (water, lava, the Nether...) stays on the vanilla chunks and
+            //the compositor hides the LOD behind it.
+            float envStart = 0.0f, envEnd = 0.0f;
             if (crs.fogData != null) {
                 float mcDist = Minecraft.getInstance().options.getEffectiveRenderDistance() * 16.0f;
                 float voxyDist = VoxyConfig.CONFIG.sectionRenderDistance * 32.0f;
-                if (mcDist > 1.0f && voxyDist > mcDist) fogScale = voxyDist / mcDist;
+                if (VanillaFog.closeFog) {
+                    envStart = VanillaFog.vanillaEnvStart;
+                    envEnd = VanillaFog.vanillaEnvEnd;
+                } else if (VanillaFog.vanillaEnvRemoved) {
+                    envStart = mcDist;
+                    envEnd = Math.max(Math.min(VanillaFog.vanillaEnvEnd, voxyDist), envStart + 1.0f);
+                } else {
+                    //A fog mode that keeps the vanilla fog: stretch it over Voxy's distance.
+                    float fogScale = (mcDist > 1.0f && voxyDist > mcDist) ? voxyDist / mcDist : 1.0f;
+                    envStart = VanillaFog.vanillaEnvStart * fogScale;
+                    envEnd = VanillaFog.vanillaEnvEnd * fogScale;
+                }
             }
             var fog = crs.fogData == null ? null : new FogParameters(
                     crs.fogData.color.x, crs.fogData.color.y, crs.fogData.color.z, crs.fogData.color.w,
-                    crs.fogData.environmentalStart * fogScale, crs.fogData.environmentalEnd * fogScale,
-                    crs.fogData.renderDistanceStart * fogScale, crs.fogData.renderDistanceEnd * fogScale);
+                    envStart, envEnd, 999999999.0f, 999999999.0f);
             viewport.setVanillaProjection(matrices.projection())
                     .setProjection(voxyProjection, VoxyRenderSystem.getNearPlane(), 16 * 3000)
                     .setModelView(matrices.modelView())//setModelView copies into the viewport's own matrix

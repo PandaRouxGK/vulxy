@@ -50,6 +50,24 @@ public class RenderDataFactory {
     private final int[] nonOpaqueMasks = new int[32*32];
     private final int[] fluidMasks = new int[32*32];//Used to separately mesh fluids, allowing for fluid + blockstate
 
+    //Fluid mesher halo: one cell margin around the section (all 26 neighbour
+    //sections), so corners at section borders use the same samples as Sodium.
+    private static final int FLUID_HALO = 34;
+    private static final int FLUID_HALO_VOL = FLUID_HALO * FLUID_HALO * FLUID_HALO;
+    private static final int MAX_FLUID_DESCRIPTORS = 1 << 13;
+    private final byte[] haloFluidType = new byte[FLUID_HALO_VOL];
+    private final byte[] haloSolid = new byte[FLUID_HALO_VOL];
+    private final short[] haloSurface = new short[FLUID_HALO_VOL];
+    private final byte[] haloLight = new byte[FLUID_HALO_VOL];
+    private final int[] haloModelId = new int[FLUID_HALO_VOL];
+    //One 64-bit descriptor per fluid quad; index 0 is reserved as the flat fallback.
+    private final long[] fluidDescriptors = new long[MAX_FLUID_DESCRIPTORS];
+    private int fluidDescriptorCount;
+    private float fluidAccum;
+    private int fluidSamples;
+    private static final java.util.concurrent.atomic.AtomicBoolean FLUID_DESC_OVERFLOW_LOGGED =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
 
     //TODO: emit directly to memory buffer instead of long arrays
 
@@ -337,6 +355,17 @@ public class RenderDataFactory {
                         //TODO: cache the results of this, then link it to `block` do same optimization as SaveLoadSystem3
 
                         long modelMetadata = this.modelMan.getModelMetadataFromClientId(modelId);
+                        //A plant that holds a fluid (kelp, seagrass) is drawn by vanilla as a
+                        //cross of cutout quads. At LOD range Voxy draws it as flat cutout
+                        //quads on the block faces, which reads as a pale streak across the
+                        //sea instead of the plant vanilla shows. Mesh the cell as its fluid:
+                        //the fluid mesher draws the water and the plant stays with the
+                        //vanilla chunks, which draw it at full detail.
+                        if (this.world.getMapper().isFluidPlant(block)) {
+                            int fluidId = this.modelMan.getFluidClientStateId(modelId);
+                            modelId = fluidId;
+                            modelMetadata = this.modelMan.getModelMetadataFromClientId(fluidId);
+                        }
 
                         sectionData[i2] = packPartialQuadData(modelId, block, modelMetadata);
                         sectionData[i2 + 1] = modelMetadata;
@@ -966,10 +995,6 @@ public class RenderDataFactory {
             this.generateYZOpaqueInnerGeometry(axis);
             this.generateYZOpaqueOuterGeometry(axis);
 
-            this.blockMesher.fluidQuad = true;
-            this.generateYZFluidInnerGeometry(axis);
-            this.generateYZFluidOuterGeometry(axis);
-            this.blockMesher.fluidQuad = false;
             if (CHECK_NEIGHBOR_FACE_OCCLUSION) {
                 this.generateYZNonOpaqueInnerGeometry(axis);
                 this.generateYZNonOpaqueOuterGeometry(axis);
@@ -1720,15 +1745,6 @@ public class RenderDataFactory {
         }
 
         for (var mesher : this.xAxisMeshers) {
-            mesher.fluidQuad = true;
-        }
-        this.generateXInnerFluidGeometry();
-        this.generateXOuterFluidGeometry();
-        for (var mesher : this.xAxisMeshers) {
-            mesher.fluidQuad = false;
-        }
-
-        for (var mesher : this.xAxisMeshers) {
             mesher.finish();
         }
         if (CHECK_NEIGHBOR_FACE_OCCLUSION) {
@@ -1740,6 +1756,268 @@ public class RenderDataFactory {
             }
             for (var mesher : this.secondaryXAxisMeshers) {
                 mesher.finish();
+            }
+        }
+    }
+
+    private static int fluidHaloIndex(int x, int y, int z) {
+        return (y * FLUID_HALO + z) * FLUID_HALO + x;
+    }
+
+    private void buildFluidHalo(WorldSection section) {
+        final int lvl = section.lvl;
+        final int cellBlocks = 1 << lvl;
+        final int fullSurface = 9 * cellBlocks;
+        final int[] rawModelIds = this.modelMan._unsafeRawAccess();
+        final Mapper mapper = this.world.getMapper();
+        for (int dy = -1; dy <= 1; dy++) {
+            int y0 = dy < 0 ? 31 : 0;
+            int y1 = dy > 0 ? 1 : 32;
+            for (int dz = -1; dz <= 1; dz++) {
+                int z0 = dz < 0 ? 31 : 0;
+                int z1 = dz > 0 ? 1 : 32;
+                for (int dx = -1; dx <= 1; dx++) {
+                    int x0 = dx < 0 ? 31 : 0;
+                    int x1 = dx > 0 ? 1 : 32;
+                    WorldSection sec;
+                    boolean owned = false;
+                    if (dx == 0 && dy == 0 && dz == 0) {
+                        sec = section;
+                    } else {
+                        sec = this.world.acquire(lvl, section.x + dx, section.y + dy, section.z + dz);
+                        owned = sec != null;
+                    }
+                    try {
+                    long[] raw = sec == null ? null : sec._unsafeGetRawDataArray();
+                    for (int y = y0; y < y1; y++) {
+                        int hy = dy * 32 + y + 1;
+                        for (int z = z0; z < z1; z++) {
+                            int hz = dz * 32 + z + 1;
+                            int row = (y << 10) | (z << 5);
+                            for (int x = x0; x < x1; x++) {
+                                int hi = fluidHaloIndex(dx * 32 + x + 1, hy, hz);
+                                if (raw == null) {
+                                    haloFluidType[hi] = 0;
+                                    haloSolid[hi] = 0;
+                                    haloSurface[hi] = 0;
+                                    haloLight[hi] = 0;
+                                    haloModelId[hi] = 0;
+                                    continue;
+                                }
+                                long voxel = raw[row | x];
+                                haloLight[hi] = (byte) Mapper.getLightId(voxel);
+                                if (Mapper.isAir(voxel)) {
+                                    haloFluidType[hi] = 0;
+                                    haloSolid[hi] = 0;
+                                    haloSurface[hi] = 0;
+                                    haloModelId[hi] = 0;
+                                    continue;
+                                }
+                                int blockId = Mapper.getBlockId(voxel);
+                                int modelId = rawModelIds[blockId];
+                                if (modelId == -1) {
+                                    throw new IdNotYetComputedException(blockId, true);
+                                }
+                                if (modelId == 0) {
+                                    haloFluidType[hi] = 0;
+                                    haloSolid[hi] = 0;
+                                    haloSurface[hi] = 0;
+                                    haloModelId[hi] = 0;
+                                    continue;
+                                }
+                                long meta = this.modelMan.getModelMetadataFromClientId(modelId);
+                                int ftype = mapper.getFluidType(voxel);
+                                haloFluidType[hi] = (byte) ftype;
+                                if (ftype != 0) {
+                                    haloSolid[hi] = 0;
+                                    int surf;
+                                    if (lvl == 0) {
+                                        surf = mapper.getFluidOwnHeight(voxel);
+                                    } else {
+                                        surf = Mapper.getFluidSurface(voxel);
+                                        if (surf == 0) surf = fullSurface;
+                                    }
+                                    haloSurface[hi] = (short) Math.min(surf, 255);
+                                    haloModelId[hi] = ModelQueries.containsFluid(meta)
+                                            ? this.modelMan.getFluidClientStateId(modelId) : modelId;
+                                } else {
+                                    haloSolid[hi] = (byte) (ModelQueries.isFullyOpaque(meta) ? 1 : 0);
+                                    haloSurface[hi] = 0;
+                                    haloModelId[hi] = modelId;
+                                }
+                            }
+                        }
+                    }
+                    } finally {
+                        if (owned) {
+                            sec.release(WorldSection.RELEASE_HINT_POSSIBLE_REUSE);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private float fluidSampleHeight(int hx, int hy, int hz, int ftype, float cellNinths) {
+        if ((hx | hy | hz) < 0 || hx >= FLUID_HALO || hy >= FLUID_HALO || hz >= FLUID_HALO) return 0.0f;
+        int hi = fluidHaloIndex(hx, hy, hz);
+        if (haloFluidType[hi] == ftype) {
+            if (hy + 1 < FLUID_HALO && haloFluidType[fluidHaloIndex(hx, hy + 1, hz)] == ftype) return 1.0f;
+            return Math.min(1.0f, haloSurface[hi] / cellNinths);
+        }
+        return haloSolid[hi] != 0 ? -1.0f : 0.0f;
+    }
+
+    private void fluidAddSample(float v) {
+        if (v >= 0.8f) {
+            this.fluidAccum += v * 10.0f;
+            this.fluidSamples += 10;
+        } else if (v >= 0.0f) {
+            this.fluidAccum += v;
+            this.fluidSamples += 1;
+        }
+    }
+
+    private float fluidCornerHeight(int hx, int hy, int hz, int ftype, float selfHeight, int dx, int dz, float cellNinths) {
+        float hA = fluidSampleHeight(hx + dx, hy, hz, ftype, cellNinths);
+        float hB = fluidSampleHeight(hx, hy, hz + dz, ftype, cellNinths);
+        if (hA >= 1.0f || hB >= 1.0f) return 1.0f;
+        this.fluidAccum = 0.0f;
+        this.fluidSamples = 0;
+        fluidAddSample(selfHeight);
+        fluidAddSample(hA);
+        fluidAddSample(hB);
+        if (hA > 0.0f || hB > 0.0f) {
+            float hAB = fluidSampleHeight(hx + dx, hy, hz + dz, ftype, cellNinths);
+            if (hAB >= 1.0f) return 1.0f;
+            fluidAddSample(hAB);
+        }
+        return Math.min(this.fluidAccum / this.fluidSamples, 1.0f);
+    }
+
+    private static long fluidDrop(float cornerHeight, float dropScale) {
+        int d = Math.round((1.0f - Math.min(cornerHeight, 1.0f)) * dropScale);
+        return Math.clamp(d, 0, 4095);
+    }
+
+    private void emitFluidQuad(int x, int y, int z, int face, long voxel, int quadModel, long fluidMeta, byte lightByte, long desc) {
+        long quad = packPartialQuadData(quadModel, voxel, fluidMeta);
+        quad &= ~(0xFFL << 55);
+        quad |= ((long) (lightByte & 0xFF)) << 55;
+        quad = applyQuadLight(quad, fluidMeta);
+
+        int descIdx;
+        if (this.fluidDescriptorCount + 1 < MAX_FLUID_DESCRIPTORS) {
+            descIdx = ++this.fluidDescriptorCount;
+            this.fluidDescriptors[descIdx] = desc;
+        } else {
+            descIdx = 0;
+            if (FLUID_DESC_OVERFLOW_LOGGED.compareAndSet(false, true)) {
+                Logger.warn("Voxy fluid: more than " + (MAX_FLUID_DESCRIPTORS - 1) + " fluid quads in a section, extra quads are drawn flat");
+            }
+        }
+
+        quad &= ~((1L << 26) - 1);
+        quad |= Integer.toUnsignedLong(face | (x << 21) | (y << 16) | (z << 11));
+        //Bits 3..10, 42..45 and 63 carry the 13-bit descriptor index.
+        quad &= ~((0xFFL << 3) | (0xFL << 42) | (1L << 63));
+        quad |= (long) (descIdx & 0xFF) << 3;
+        quad |= (long) ((descIdx >> 8) & 0xF) << 42;
+        quad |= (long) ((descIdx >> 12) & 1) << 63;
+
+        long typing = getQuadTyping(fluidMeta);
+        int type = (int) ((typing >> 1) & 3);
+        int bufferIdx = type + (type == 2 ? face : 0);
+        int count = this.quadCounters[bufferIdx];
+        if (count < (1 << 16)) {
+            MemoryUtil.memPutLong(this.quadBufferPtr + bufferIdx * 8L * (1 << 16) + count * 8L, quad);
+            this.quadCounters[bufferIdx] = count + 1;
+        }
+        this.quadCount++;
+        this.fluidQuadsThisSection++;
+        VoxyDebugFluidStats.fluidQuad(this.currentLvl);
+
+        this.minX = Math.min(this.minX, x);
+        this.maxX = Math.max(this.maxX, x + 1);
+        this.minY = Math.min(this.minY, y);
+        this.maxY = Math.max(this.maxY, y + 1);
+        this.minZ = Math.min(this.minZ, z);
+        this.maxZ = Math.max(this.maxZ, z + 1);
+    }
+
+    private void generateFluidMesh(WorldSection section) {
+        this.buildFluidHalo(section);
+        final int lvl = section.lvl;
+        final int cellBlocks = 1 << lvl;
+        final float cellNinths = 9.0f * cellBlocks;
+        final float dropScale = cellBlocks * 128.0f;
+        final long[] raw = section._unsafeGetRawDataArray();
+
+        for (int y = 0; y < 32; y++) {
+            for (int z = 0; z < 32; z++) {
+                int row = (y << 10) | (z << 5);
+                for (int x = 0; x < 32; x++) {
+                    int hx = x + 1, hy = y + 1, hz = z + 1;
+                    int hi = fluidHaloIndex(hx, hy, hz);
+                    int ftype = haloFluidType[hi];
+                    if (ftype == 0) continue;
+
+                    int quadModel = haloModelId[hi];
+                    long fluidMeta = this.modelMan.getModelMetadataFromClientId(quadModel);
+                    long voxel = raw[row | x];
+
+                    int aboveIdx = fluidHaloIndex(hx, hy + 1, hz);
+                    boolean sameAbove = haloFluidType[aboveIdx] == ftype;
+                    float c0, c1, c2, c3;
+                    if (sameAbove) {
+                        c0 = c1 = c2 = c3 = 1.0f;
+                    } else {
+                        float selfHeight = Math.min(1.0f, haloSurface[hi] / cellNinths);
+                        c0 = fluidCornerHeight(hx, hy, hz, ftype, selfHeight, -1, -1, cellNinths);
+                        c1 = fluidCornerHeight(hx, hy, hz, ftype, selfHeight, -1, +1, cellNinths);
+                        c2 = fluidCornerHeight(hx, hy, hz, ftype, selfHeight, +1, -1, cellNinths);
+                        c3 = fluidCornerHeight(hx, hy, hz, ftype, selfHeight, +1, +1, cellNinths);
+                    }
+                    long d0 = fluidDrop(c0, dropScale);
+                    long d1 = fluidDrop(c1, dropScale);
+                    long d2 = fluidDrop(c2, dropScale);
+                    long d3 = fluidDrop(c3, dropScale);
+
+                    //UP
+                    if (!sameAbove && haloSolid[aboveIdx] == 0) {
+                        long desc = d0 | (d1 << 12) | (d2 << 24) | (d3 << 36);
+                        emitFluidQuad(x, y, z, 1, voxel, quadModel, fluidMeta, haloLight[aboveIdx], desc);
+                    }
+                    //DOWN
+                    int belowIdx = fluidHaloIndex(hx, hy - 1, hz);
+                    if (haloFluidType[belowIdx] != ftype && haloSolid[belowIdx] == 0) {
+                        emitFluidQuad(x, y, z, 0, voxel, quadModel, fluidMeta, haloLight[belowIdx], 0L);
+                    }
+                    //NORTH (-Z)
+                    int nIdx = fluidHaloIndex(hx, hy, hz - 1);
+                    if (haloFluidType[nIdx] != ftype && haloSolid[nIdx] == 0) {
+                        long desc = (d0 << 12) | (d2 << 36);
+                        emitFluidQuad(x, y, z, 2, voxel, quadModel, fluidMeta, haloLight[nIdx], desc);
+                    }
+                    //SOUTH (+Z)
+                    int sIdx = fluidHaloIndex(hx, hy, hz + 1);
+                    if (haloFluidType[sIdx] != ftype && haloSolid[sIdx] == 0) {
+                        long desc = (d1 << 12) | (d3 << 36);
+                        emitFluidQuad(x, y, z, 3, voxel, quadModel, fluidMeta, haloLight[sIdx], desc);
+                    }
+                    //WEST (-X)
+                    int wIdx = fluidHaloIndex(hx - 1, hy, hz);
+                    if (haloFluidType[wIdx] != ftype && haloSolid[wIdx] == 0) {
+                        long desc = (d0 << 24) | (d1 << 36);
+                        emitFluidQuad(x, y, z, 4, voxel, quadModel, fluidMeta, haloLight[wIdx], desc);
+                    }
+                    //EAST (+X)
+                    int eIdx = fluidHaloIndex(hx + 1, hy, hz);
+                    if (haloFluidType[eIdx] != ftype && haloSolid[eIdx] == 0) {
+                        long desc = (d2 << 24) | (d3 << 36);
+                        emitFluidQuad(x, y, z, 5, voxel, quadModel, fluidMeta, haloLight[eIdx], desc);
+                    }
+                }
             }
         }
     }
@@ -1835,6 +2113,8 @@ public class RenderDataFactory {
         this.oMaxX = this.oMaxY = this.oMaxZ = Integer.MIN_VALUE;
 
         Arrays.fill(this.quadCounters,0);
+        this.fluidDescriptorCount = 0;
+        this.fluidDescriptors[0] = 0L;
         Arrays.fill(this.opaqueMasks, 0);
         Arrays.fill(this.nonOpaqueMasks, 0);
         Arrays.fill(this.fluidMasks, 0);
@@ -1855,6 +2135,7 @@ public class RenderDataFactory {
         try {
             this.generateYZFaces();
             this.generateXFaces();
+            this.generateFluidMesh(section);
         } catch (IdNotYetComputedException e) {
             e.auxBitMsk = neighborMsk;
             e.auxData = this.neighboringFaces;
@@ -1947,8 +2228,9 @@ public class RenderDataFactory {
             throw new IllegalStateException();
         }
 
-        int[] offsets = new int[8];
-        var buff = new MemoryBuffer(this.quadCount * 8L);
+        int[] offsets = new int[9];
+        int descCount = this.fluidDescriptorCount == 0 ? 0 : this.fluidDescriptorCount + 1;
+        var buff = new MemoryBuffer((this.quadCount + descCount) * 8L);
         long ptr = buff.address;
         int coff = 0;
         for (int buffer = 0; buffer < 8; buffer++) {// translucent, double sided quads, 6 faces
@@ -1956,6 +2238,10 @@ public class RenderDataFactory {
             int size = this.quadCounters[buffer];
             UnsafeUtil.memcpy(this.quadBufferPtr + (buffer*(8*(1<<16))), ptr + coff*8L, (size* 8L));
             coff += size;
+        }
+        offsets[8] = coff;
+        for (int i = 0; i < descCount; i++) {
+            MemoryUtil.memPutLong(ptr + (coff + i) * 8L, this.fluidDescriptors[i]);
         }
 
 

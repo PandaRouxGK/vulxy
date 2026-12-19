@@ -189,7 +189,8 @@ public class BasicAsyncGeometryManager implements IGeometryManager {
             MemoryUtil.memPutInt(ptrB, (this.offsets[1]-this.offsets[0])|((this.offsets[2]-this.offsets[1])<<16)); ptrB += 4;
             MemoryUtil.memPutInt(ptrB, (this.offsets[3]-this.offsets[2])|((this.offsets[4]-this.offsets[3])<<16)); ptrB += 4;
             MemoryUtil.memPutInt(ptrB, (this.offsets[5]-this.offsets[4])|((this.offsets[6]-this.offsets[5])<<16)); ptrB += 4;
-            MemoryUtil.memPutInt(ptrB, (this.offsets[7]-this.offsets[6])|((this.itemCount -this.offsets[7])<<16)); ptrB += 4;
+            int lastEnd = this.offsets.length > 8 ? this.offsets[8] : this.itemCount;
+            MemoryUtil.memPutInt(ptrB, (this.offsets[7]-this.offsets[6])|((lastEnd - this.offsets[7])<<16)); ptrB += 4;
         }
     }
 }

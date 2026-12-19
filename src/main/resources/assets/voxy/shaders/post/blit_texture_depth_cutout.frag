@@ -7,6 +7,10 @@ layout(binding = 1, std140) uniform CompositeParams {
     mat4 projMat;
     vec4 endParams;
     vec4 fogColour;
+    //World +X and +Z axes in view space; fogAxisX.w = 1 selects the square
+    //horizontal distance used by the fog Voxy applies itself.
+    vec4 fogAxisX;
+    vec4 fogAxisZ;
 };
 #ifdef EMIT_COLOUR
 layout(binding = 3) uniform sampler2D colourTex;
@@ -83,7 +87,19 @@ void main() {
     }
     #ifdef HAS_FOG
     if (fogColour.a>0.0){
-        float fogLerp = clamp(fma(length(point.xyz),endParams.x,endParams.y),0,endParams.z);//512 is 32*16 which is the render distance in blocks
+        #ifdef VOXY_VULKAN
+        float fogDistance = length(point.xyz);
+        if (fogAxisX.w > 0.5) {
+            //The vanilla chunks end on a square around the player, so the fog Voxy
+            //applies starts on that square at any height and any pitch.
+            float dx = dot(point.xyz, fogAxisX.xyz);
+            float dz = dot(point.xyz, fogAxisZ.xyz);
+            fogDistance = max(abs(dx), abs(dz));
+        }
+        #else
+        float fogDistance = length(point.xyz);
+        #endif
+        float fogLerp = clamp(fma(fogDistance,endParams.x,endParams.y),0,endParams.z);//512 is 32*16 which is the render distance in blocks
         colour.rgb = mix(colour.rgb, fogColour.rgb, fogLerp*fogColour.a);
     }
     #endif

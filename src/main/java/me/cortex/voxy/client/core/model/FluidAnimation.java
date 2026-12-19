@@ -199,9 +199,10 @@ public final class FluidAnimation {
         for (int y = 0; y < this.frameHeight; y++) {
             int dst = (this.atlasY + y) * this.atlasWidth + this.atlasX;
             for (int x = 0; x < this.frameWidth; x++) {
-                //NativeImage packs ARGB (A in the high byte); the atlas reader uses
-                //the same layout, so the texel can be copied as it is.
-                atlas[dst + x] = this.sheet.getPixel(fx + x, fy + y);
+                //NativeImage packs ARGB; the atlas reader gives bytes R,G,B,A read as
+                //an int, so R and B must be swapped.
+                int px = this.sheet.getPixel(fx + x, fy + y);
+                atlas[dst + x] = (px & 0xFF00FF00) | ((px & 0xFF) << 16) | ((px >>> 16) & 0xFF);
             }
         }
     }

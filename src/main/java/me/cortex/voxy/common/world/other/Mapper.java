@@ -9,6 +9,7 @@ import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.config.IMappingStorage;
 import me.cortex.voxy.common.util.Pair;
 import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
@@ -16,10 +17,13 @@ import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.util.datafix.fixes.References;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.lwjgl.system.MemoryUtil;
 
@@ -105,6 +109,19 @@ public class Mapper {
 
     public static long airWithLight(int light) {
         return Integer.toUnsignedLong(light&0xFF)<<56;
+    }
+
+    //Bits 0..7 of a voxel hold where the fluid surface sits inside its LOD cell, in
+    //ninths of a block from the cell bottom; 0 means the cell holds no fluid surface.
+    //The coarsest cell is 16 blocks (level 4), 144 ninths, so 8 bits hold every level.
+    private static final long FLUID_SURFACE_MASK = 0xFFL;
+
+    public static int getFluidSurface(long id) {
+        return (int) (id & FLUID_SURFACE_MASK);
+    }
+
+    public static long withFluidSurface(long id, int ninths) {
+        return (id & ~FLUID_SURFACE_MASK) | (Math.clamp(ninths, 0, 255) & FLUID_SURFACE_MASK);
     }
 
     public void setStateCallback(Consumer<StateEntry> stateCallback) {
@@ -279,6 +296,25 @@ public class Mapper {
         return this.blockId2stateEntry.get(getBlockId(mappingId)).fluid;
     }
 
+    /** Height of a fluid block inside its own block, in ninths (8 for a source). */
+    public int getFluidOwnHeight(long mappingId) {
+        return this.blockId2stateEntry.get(getBlockId(mappingId)).fluidHeight;
+    }
+
+    /** 0 = none, 1 = water, 2 = lava, 3 = other. */
+    public int getFluidType(long mappingId) {
+        return this.blockId2stateEntry.get(getBlockId(mappingId)).fluidType;
+    }
+
+    /**
+     * A plant that holds a fluid (kelp, seagrass): it carries a water fluid state
+     * but is not water, and it has no collision shape. In the LOD it is drawn as
+     * its fluid instead of as a plant.
+     */
+    public boolean isFluidPlant(long mappingId) {
+        return this.blockId2stateEntry.get(getBlockId(mappingId)).fluidPlant;
+    }
+
     public int getIdForBiome(Holder<Biome> biome) {
         String biomeId = biome.unwrapKey().get().identifier().toString();
         var entry = this.biome2biomeEntry.get(biomeId);
@@ -375,10 +411,26 @@ public class Mapper {
         //Kept so the mipper can tell water from ground without asking the block state
         //for a fluid state on every cell it reduces.
         public final boolean fluid;
+        public final int fluidHeight;
+        public final int fluidType;
+        public final boolean fluidPlant;
         public StateEntry(int id, BlockState state) {
             this.id = id;
             this.state = state;
             this.fluid = !state.getFluidState().isEmpty();
+            //Kelp and seagrass hold a water source state but are not water: they
+            //are plants with no collision box. Waterlogged blocks (stairs, fences)
+            //have a collision box and are not plants.
+            this.fluidPlant = this.fluid && !(state.getBlock() instanceof LiquidBlock)
+                    && state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
+            if (this.fluid) {
+                var fs = state.getFluidState();
+                this.fluidHeight = Math.clamp(Math.round(fs.getOwnHeight() * 9.0f), 1, 8);
+                this.fluidType = fs.is(FluidTags.WATER) ? 1 : (fs.is(FluidTags.LAVA) ? 2 : 3);
+            } else {
+                this.fluidHeight = 0;
+                this.fluidType = 0;
+            }
             //Override opacity of leaves to be solid
             if (state.getBlock() instanceof LeavesBlock) {
                 this.opacity = 15;

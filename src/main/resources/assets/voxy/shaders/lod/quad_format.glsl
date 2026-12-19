@@ -12,8 +12,14 @@ ivec2 extractSize(uint64_t quad) {
     return ivec2(Eu32(quad, 4, 3), Eu32(quad, 4, 7)) + ivec2(1);//the + 1 is cause you cant actually have a 0 size quad
 }
 
-uint extractFluidCornerHeights(uint64_t quad) {
-    return Eu32(quad, 8, 3)|(Eu32(quad, 4, 42)<<8);
+//Index of the fluid descriptor of a fluid quad (13 bits).
+uint extractFluidIndex(uint64_t quad) {
+    return Eu32(quad, 8, 3)|(Eu32(quad, 4, 42)<<8)|(Eu32(quad, 1, 63)<<12);
+}
+
+//Drop of one corner of a fluid descriptor: 12 bits, in 1/128 of a block.
+uint extractFluidDrop(uint64_t desc, uint corner) {
+    return Eu32(desc, 12, corner*12u);
 }
 
 uint extractFace(uint64_t quad) {
@@ -32,11 +38,9 @@ uint extractLightId(uint64_t quad) {
     return Eu32(quad, 8, 55);
 }
 
-//Bit 63 is the only bit the format leaves free. The fluid mesher sets it on
-//every quad it emits (-Dvoxy.debugFluidMarker), so the marker is baked into the
-//geometry at emission and needs no pass shader to be switched on.
+//The old debug marker bit is now part of the fluid descriptor index.
 bool isFluidMarkerQuad(uint64_t quad) {
-    return ((quad>>63)&1u)!=0u;
+    return false;
 }
 
 bool isQuadEmpty(uint64_t quad) {
@@ -67,8 +71,14 @@ ivec2 extractSize(ivec2 quad) {
     return ivec2(Eu32v(quad, 4, 3), Eu32v(quad, 4, 7)) + ivec2(1);//the + 1 is cause you cant actually have a 0 size quad
 }
 
-uint extractFluidCornerHeights(ivec2 quad) {
-    return Eu32v(quad, 8, 3)|(Eu32v(quad, 4, 42)<<8);
+//Index of the fluid descriptor of a fluid quad (13 bits).
+uint extractFluidIndex(ivec2 quad) {
+    return Eu32v(quad, 8, 3)|(Eu32v(quad, 4, 42)<<8)|(Eu32v(quad, 1, 63)<<12);
+}
+
+//Drop of one corner of a fluid descriptor: 12 bits, in 1/128 of a block.
+uint extractFluidDrop(ivec2 desc, uint corner) {
+    return Eu32v(desc, 12, int(corner*12u));
 }
 
 uint extractFace(ivec2 quad) {
@@ -88,11 +98,9 @@ uint extractLightId(ivec2 quad) {
     return Eu32v(quad, 8, 55);
 }
 
-//Bit 63 is the only bit the format leaves free. The fluid mesher sets it on
-//every quad it emits (-Dvoxy.debugFluidMarker), so the marker is baked into the
-//geometry at emission and needs no pass shader to be switched on.
+//The old debug marker bit is now part of the fluid descriptor index.
 bool isFluidMarkerQuad(ivec2 quad) {
-    return (uint(quad.y)>>31)!=0u;
+    return false;
 }
 
 bool isQuadEmpty(ivec2 quad) {

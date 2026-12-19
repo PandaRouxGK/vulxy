@@ -85,8 +85,12 @@ void main() {
         ivec3 relative = ipos-(baseSectionPos>>detail);
         uint drawId = gl_GlobalInvocationID.x;
 
-        positionBuffer[drawId] = extractRawPos(meta);
         uvec4 counts = meta.b;
+        uint fluidDescriptorBase = ptr + (counts.x&0xFFFFu) + (counts.x>>16)
+                + (counts.y&0xFFFFu) + (counts.y>>16)
+                + (counts.z&0xFFFFu) + (counts.z>>16)
+                + (counts.w&0xFFFFu) + (counts.w>>16);
+        positionBuffer[drawId] = uvec4(extractRawPos(meta), fluidDescriptorBase, 0u);
 
         //TODO implicit command merging
         uint msk = 0;

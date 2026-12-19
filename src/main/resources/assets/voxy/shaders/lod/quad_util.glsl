@@ -35,7 +35,8 @@ struct QuadData {
     vec2 uvCorner;
     vec2 uvSizeAddin;
     uint face;
-    uint fluidCornerHeights;
+    uvec4 fluidDrops;
+    bool isFluid;
 };
 
 uint makeQuadFlags(uint faceData, uint modelId, ivec2 quadSize, const in BlockModel model, uint face) {
@@ -119,7 +120,7 @@ uvec3 makeRemainingAttributes(const in BlockModel model, const in Quad quad, uin
     return attributes;
 }
 
-void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool generateAttributes) {
+void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool generateAttributes, uint descriptorBase) {
     uint lodLevel = getLoDLevel(sPos);
     float lodScale = 1<<lodLevel;
     ivec3 baseSection = (getLoDPosition(sPos)<<lodLevel) - baseSectionPos;
@@ -133,7 +134,7 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
     //that merged 8x4 cells must still be DRAWN as 8x4 cells. Its texture repeats
     //inside the model tile instead of being stretched over the span (see the UV
     //block below), so the flags carry the same cell span as any merged quad.
-    ivec2 quadSize = extractSize(rawQuad);
+    ivec2 quadSize = isFluid ? ivec2(1) : extractSize(rawQuad);
     ivec2 textureQuadSize = quadSize;
 
     if (generateAttributes) {
@@ -151,22 +152,19 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
         #endif
     }
 
+    if (isFluid) {
+        //The per-quad descriptor holds the drop of each corner, in 1/128 of a block.
+        Quad desc = quadData[descriptorBase + extractFluidIndex(rawQuad)];
+        quad.fluidDrops = uvec4(extractFluidDrop(desc, 0u), extractFluidDrop(desc, 1u),
+                                extractFluidDrop(desc, 2u), extractFluidDrop(desc, 3u));
+        quad.isFluid = true;
+    } else {
+        quad.fluidDrops = uvec4(0u);
+        quad.isFluid = false;
+    }
+
     vec4 textureFaceSize = getFaceSize(faceData);
     vec4 geometryFaceSize = textureFaceSize;
-
-    //The texture remains cropped to the pixels baked by FluidRenderer. Fluid
-    //geometry itself uses exact cell boundaries; its top vertices are dropped to
-    //the vanilla surface height in getQuadCornerPos.
-    if (isFluid) {
-        //Two water quads meet on a shared edge. Rounding on that edge, and the height
-        //step between two LOD levels, leave a sub-pixel crack that shows the dark
-        //water wall or the sea bed as a thin line. Grow each water quad by a hair on
-        //its four sides; neighbours then overlap instead of touching, and the crack
-        //has nothing to show through. The fragment shader fades the alpha over this
-        //band, so the overlap neither blends twice nor ends in a hard edge.
-        geometryFaceSize = vec4(-FLUID_EDGE_EPSILON, 1.0 + 2.0*FLUID_EDGE_EPSILON,
-                                -FLUID_EDGE_EPSILON, 1.0 + 2.0*FLUID_EDGE_EPSILON);
-    }
 
     #ifdef USE_SINGLE_TRI
     textureFaceSize *= 2;
@@ -188,15 +186,11 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
     #endif
     quad.uvCorner = textureFaceSize.xz;
     if (isFluid) {
-        //Vanilla water repeats its tile once per block at every distance, so the UV
-        //advances one tile per 2^lodLevel blocks and starts where the grown geometry
-        //starts. The tile is then the size of one water cell, never stretched over the
-        //merged span, and lod/gl46/quads.frag wraps it with fract().
-        quad.uvCorner = textureFaceSize.xz - vec2(FLUID_EDGE_EPSILON*lodScale);
-        quad.uvSizeAddin = (vec2(quadSize) + vec2(2.0*FLUID_EDGE_EPSILON))*lodScale;
+        //Vanilla repeats the fluid tile once per block at every distance, so the UV
+        //advances lodScale tiles across the cell and lod/gl46/quads.frag wraps it with fract().
+        quad.uvSizeAddin = textureFaceSize.yw * lodScale;
     }
     quad.face = face;
-    quad.fluidCornerHeights = isFluid ? extractFluidCornerHeights(rawQuad) : uint(-1);
 }
 
 vec4 getQuadCornerPos(in QuadData quad, uint cornerId) {
@@ -204,20 +198,13 @@ vec4 getQuadCornerPos(in QuadData quad, uint cornerId) {
     vec2 cornerMask = vec2(cornerBits)*quad.lodScale;
     vec3 point = quad.basePoint + swizzelDataAxis(quad.axis,vec3(quad.quadSizeAddin*cornerMask,0));
 
-    if (quad.fluidCornerHeights != uint(-1)) {
-        //Top edge of the water: the top face itself, and the upper edge of a side face.
-        bool topEdge = quad.face == 1u
-                || (quad.axis == 1u && cornerBits.y == 1u)
-                || (quad.axis == 2u && cornerBits.x == 1u);
-
-        //The drop is a distance in blocks, so it is never scaled by lodScale. The old
-        //code read the quad's size bits as four corner heights and multiplied them by
-        //lodScale: the surface height then followed the merged span, so the sheet
-        //stepped, and a side face at a far level stretched by up to 7 blocks, which
-        //drew the dark water walls seen as stripes at the horizon.
-        if (topEdge) {
-            point.y -= quad.lodScale <= 1.0 ? FLUID_SURFACE_DROP_NEAR : FLUID_SURFACE_DROP_FAR;
-        }
+    if (quad.isFluid) {
+        uint drop = (cornerId == 0u) ? quad.fluidDrops.x
+                   : (cornerId == 1u) ? quad.fluidDrops.y
+                   : (cornerId == 2u) ? quad.fluidDrops.z
+                   : quad.fluidDrops.w;
+        //The drop is a distance in blocks, never scaled by lodScale.
+        point.y -= float(drop) / 128.0;
     }
 
     vec4 pos = MVP * vec4(point, 1.0f);

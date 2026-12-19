@@ -4,16 +4,6 @@ import static me.cortex.voxy.common.world.other.Mapper.withLight;
 
 //Mipper for data
 public class Mipper {
-    //TODO: compute the opacity of the block then mip w.r.t those blocks
-    // as distant horizons done
-
-
-    //TODO: also pass in the level its mipping from, cause at lower levels you want to preserve block details
-    // but at higher details you want more air
-
-
-
-    //TODO: instead of opacity only, add a level to see if the visual bounding box allows for seeing through top down etc
     private static final boolean WATER_FIRST_MIP = Boolean.getBoolean("voxy.waterFirstMip");
 
     //Sky light of the brightest of the eight cells, and the same for block light.
@@ -30,14 +20,32 @@ public class Mipper {
         return blockLight|skyLight;
     }
 
+    //Where the top fluid surface of this child sits inside its own child cell, in
+    //ninths of a block from the child's bottom; 0 when the child holds no fluid.
+    private static int childSurface(long id, Mapper mapper) {
+        if (!mapper.isFluidBlock(id)) return 0;
+        int stored = Mapper.getFluidSurface(id);
+        if (stored == 0) {
+            //Level 0 voxels do not store a surface: use the fluid block's own height.
+            stored = mapper.getFluidOwnHeight(id);
+        }
+        return stored;
+    }
+
     public static long mip(long I000, long I100, long I001, long I101,
                            long I010, long I110, long I011, long I111,
-                          Mapper mapper) {
-        //TODO: do a stable sort on all the entires, w.r.t the opacity and maybe light as a secondary???
-        // then select the highest value
-        // UPDATE, dumbass, the highest value _is_ the max/min
-
-
+                           Mapper mapper, int childCellBlocks) {
+        int yOffset = 9 * childCellBlocks;
+        int surface = 0;
+        int s;
+        s = childSurface(I000, mapper); if (s > surface) surface = s;
+        s = childSurface(I100, mapper); if (s > surface) surface = s;
+        s = childSurface(I001, mapper); if (s > surface) surface = s;
+        s = childSurface(I101, mapper); if (s > surface) surface = s;
+        s = childSurface(I010, mapper); if (s > 0 && s + yOffset > surface) surface = s + yOffset;
+        s = childSurface(I110, mapper); if (s > 0 && s + yOffset > surface) surface = s + yOffset;
+        s = childSurface(I011, mapper); if (s > 0 && s + yOffset > surface) surface = s + yOffset;
+        s = childSurface(I111, mapper); if (s > 0 && s + yOffset > surface) surface = s + yOffset;
 
         //The water-first rule (a cell whose top row holds water stays water) is pulled out:
         //it lifted the LOD sea in the cells that held ground, and the sheet then stepped
@@ -62,19 +70,13 @@ public class Mipper {
                     case 6 -> I110;
                     default -> I111;
                 };
-                return withLight(block, brightestLight(I000, I100, I001, I101, I010, I110, I011, I111));
+                long out = withLight(block, brightestLight(I000, I100, I001, I101, I010, I110, I011, I111));
+                return Mapper.withFluidSurface(out, mapper.isFluidBlock(block) ? surface : 0);
             }
         }
 
         int max = -1;
 
-        //TODO: mip with respect to all the variables, what that means is take whatever has the highest count and return that
-        //TODO: also average out the light level and set that as the new light level
-        //For now just take the most top corner
-
-        //TODO: i think it needs to compute the _max_ light level, since e.g. if a point is bright irl
-        // you can see it from really really damn far away.
-        // it could be a heavily weighted average with a huge preference to the top most lighting value
         if (!Mapper.isAir(I111)) {
             max = (mapper.getBlockStateOpacity(I111)<<4)|0b111;
         }
@@ -117,7 +119,9 @@ public class Mipper {
             //bed is exactly that case, a cell of sand under a cell of water, so the bed of
             //every LOD ocean came out black. Take the light of the brightest of the eight
             //cells instead, which is the light of the air or the water above the ground.
-            return withLight(block, brightestLight(I000, I100, I001, I101, I010, I110, I011, I111));
+            long out = withLight(block, brightestLight(I000, I100, I001, I101, I010, I110, I011, I111));
+            //Only a fluid winner keeps the surface height; a cell of ground carries none.
+            return Mapper.withFluidSurface(out, mapper.isFluidBlock(block) ? surface : 0);
         } else {
             int blockLight = (Mapper.getLightId(I000) & 0xF0) + (Mapper.getLightId(I001) & 0xF0) + (Mapper.getLightId(I010) & 0xF0) + (Mapper.getLightId(I011) & 0xF0) +
                     (Mapper.getLightId(I100) & 0xF0) + (Mapper.getLightId(I101) & 0xF0) + (Mapper.getLightId(I110) & 0xF0) + (Mapper.getLightId(I111) & 0xF0);
@@ -126,7 +130,7 @@ public class Mipper {
             blockLight = (blockLight / 8) & 0xF0;
             skyLight = (int) Math.ceil((double) skyLight / 8);
 
-            return withLight(I111, blockLight | skyLight);
+            return Mapper.withFluidSurface(withLight(I111, blockLight | skyLight), 0);
         }
     }
 }

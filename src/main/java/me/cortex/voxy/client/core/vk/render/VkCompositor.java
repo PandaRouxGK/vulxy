@@ -4,6 +4,7 @@ import me.cortex.voxy.client.core.vk.VkDynamicRendering;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import me.cortex.voxy.client.core.RenderProperties;
+import me.cortex.voxy.client.core.VanillaFog;
 import me.cortex.voxy.client.core.VoxyRenderSystem;
 import me.cortex.voxy.client.core.vk.VkBuffer;
 import me.cortex.voxy.client.core.vk.VkCmd;
@@ -418,6 +419,22 @@ public class VkCompositor {
             MemoryUtil.memPutFloat(ptr + 4, f1);
             MemoryUtil.memPutFloat(ptr + 8, f2);
             MemoryUtil.memPutFloat(ptr + 12, f3);
+            ptr += 16;
+            //World +X and +Z axes in view space, so the shader can measure the square
+            //horizontal distance that matches the vanilla chunk border. w = 1 selects
+            //that distance: the fog Voxy applies itself starts at the vanilla render
+            //distance, which is a square around the player, not a sphere.
+            boolean squareFog = VanillaFog.vanillaEnvRemoved && !VanillaFog.closeFog;
+            var mv = viewport.modelView;
+            MemoryUtil.memPutFloat(ptr, mv.m00());
+            MemoryUtil.memPutFloat(ptr + 4, mv.m10());
+            MemoryUtil.memPutFloat(ptr + 8, mv.m20());
+            MemoryUtil.memPutFloat(ptr + 12, squareFog ? 1f : 0f);
+            ptr += 16;
+            MemoryUtil.memPutFloat(ptr, mv.m02());
+            MemoryUtil.memPutFloat(ptr + 4, mv.m12());
+            MemoryUtil.memPutFloat(ptr + 8, mv.m22());
+            MemoryUtil.memPutFloat(ptr + 12, 0f);
             this.uploadStream.commit();
         }
 

@@ -736,14 +736,17 @@ public class ModelFactory {
 
     private void registerFluidAnimation(int modelId, BlockState state, boolean darkened, ColourDepthTextureData[] textureData) {
         if (this.bakery2.atlasTexels() == null) return;
-        var sprite = Minecraft.getInstance().getModelManager()
+        var model = Minecraft.getInstance().getModelManager()
                 .getFluidStateModelSet()
-                .get(state.getFluidState())
-                .stillMaterial()
-                .sprite();
-        FluidAnimation animation = FluidAnimation.of(sprite, this.bakery2.atlasWidth(), this.bakery2.atlasHeight());
-        if (animation == null) return;//Static fluid texture, nothing to animate
-        this.animatedFluids.add(new AnimatedFluid(modelId, state, darkened, textureData, animation));
+                .get(state.getFluidState());
+        //The top of a fluid uses the still sprite and its sides use the flowing one,
+        //and both are animated sheets.
+        for (var material : List.of(model.stillMaterial(), model.flowingMaterial())) {
+            if (material == null) continue;
+            FluidAnimation animation = FluidAnimation.of(material.sprite(), this.bakery2.atlasWidth(), this.bakery2.atlasHeight());
+            if (animation == null) continue;//Static fluid texture, nothing to animate
+            this.animatedFluids.add(new AnimatedFluid(modelId, state, darkened, textureData, animation));
+        }
     }
 
     /**
@@ -763,17 +766,29 @@ public class ModelFactory {
     private void processFluidAnimations() {
         if (this.animatedFluids.isEmpty()) return;
         long tick = this.clientTick;
-        List<FluidAnimation> handled = new ArrayList<>();
+        //Write every frame that moved first, then bake each model once: a fluid model
+        //holds two animated sprites (still and flowing) and must not be baked twice.
+        //Every model that uses a moved sprite has to be baked, not just the first one.
+        List<FluidAnimation> moved = new ArrayList<>();
         for (var fluid : this.animatedFluids) {
-            if (handled.contains(fluid.animation)) continue;
-            handled.add(fluid.animation);
             int frame = fluid.animation.frameAt(tick);
             if (frame == fluid.animation.uploadedFrame()) continue;
             this.bakery2.setFluidFrame(fluid.animation, frame);
-            for (var other : this.animatedFluids) {
-                if (other.animation == fluid.animation) this.rebakeFluidTexture(other);
-            }
             fluid.animation.setUploadedFrame(frame);
+            if (!moved.contains(fluid.animation)) moved.add(fluid.animation);
+        }
+        if (moved.isEmpty()) return;
+        List<Integer> models = new ArrayList<>();
+        for (var fluid : this.animatedFluids) {
+            if (moved.contains(fluid.animation) && !models.contains(fluid.modelId)) models.add(fluid.modelId);
+        }
+        for (int modelId : models) {
+            for (var fluid : this.animatedFluids) {
+                if (fluid.modelId == modelId) {
+                    this.rebakeFluidTexture(fluid);
+                    break;
+                }
+            }
         }
     }
 
