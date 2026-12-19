@@ -14,6 +14,8 @@ import me.cortex.voxy.client.core.vk.VkShaderPipeline;
 import me.cortex.voxy.client.core.vk.VkShaderSource;
 import me.cortex.voxy.client.core.vk.VkUploadStream;
 import me.cortex.voxy.common.Logger;
+import net.minecraft.client.Minecraft;
+import net.minecraft.util.Mth;
 import org.joml.Matrix4f;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -577,7 +579,22 @@ public class VkTerrainRenderer {
             viewport.frameId &= 0x7fffffff;
         }
         MemoryUtil.memPutInt(ptr, viewport.frameId & 0x7fffffff); ptr += 4;
-        viewport.innerTranslation.getToAddress(ptr);
+        viewport.innerTranslation.getToAddress(ptr); ptr += 12;
+        ptr += 4;//std140 pads vec3 to vec4
+        //The vanilla chunk square rendered around the camera. The client draws
+        //chunk offsets -(renderDistance-1)..+(renderDistance-1); a Voxy fragment
+        //inside it is discarded so the LOD never draws over the real chunks.
+        int rd = Math.max(1, Minecraft.getInstance().options.getEffectiveRenderDistance() - 1);
+        int cx = Mth.floor(viewport.cameraX) >> 4;
+        int cz = Mth.floor(viewport.cameraZ) >> 4;
+        double minX = (double) (cx - rd) * 16.0;
+        double maxX = (double) (cx + rd + 1) * 16.0;
+        double minZ = (double) (cz - rd) * 16.0;
+        double maxZ = (double) (cz + rd + 1) * 16.0;
+        MemoryUtil.memPutFloat(ptr, (float) Math.max(0.0, viewport.cameraX - minX)); ptr += 4;
+        MemoryUtil.memPutFloat(ptr, (float) Math.max(0.0, maxX - viewport.cameraX)); ptr += 4;
+        MemoryUtil.memPutFloat(ptr, (float) Math.max(0.0, viewport.cameraZ - minZ)); ptr += 4;
+        MemoryUtil.memPutFloat(ptr, (float) Math.max(0.0, maxZ - viewport.cameraZ));
         this.uploadStream.commit();
     }
 

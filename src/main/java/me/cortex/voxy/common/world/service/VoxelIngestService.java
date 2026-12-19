@@ -12,7 +12,9 @@ import me.cortex.voxy.common.world.WorldUpdater;
 import me.cortex.voxy.commonImpl.VoxyCommon;
 import me.cortex.voxy.commonImpl.WorldIdentifier;
 import net.minecraft.core.SectionPos;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -84,7 +86,21 @@ public class VoxelIngestService {
                 };
             }
         }
-        return supplier;
+        //Water blocks get full sky light. Deep sea water stores a sky light near zero,
+        //so the opaque sea bed under it was lit from its water neighbour at zero and
+        //came out black at LOD range; blended under the translucent sheet it read as
+        //a flat dark plate with a hard edge against the vanilla water. Water is a
+        //clear column for the LOD, so give it the light of its open surface.
+        final ILightingSupplier base = supplier;
+        final var states = task.section.getStates();
+        return (x, y, z) -> {
+            int light = base.supply(x, y, z) & 0xFF;
+            var state = states.get(x, y, z);
+            if (state.getBlock() instanceof LiquidBlock && state.getFluidState().is(FluidTags.WATER)) {
+                light = (light & 0xF0) | 0x0F;
+            }
+            return (byte) light;
+        };
     }
 
     private static boolean shouldIngestSection(LevelChunkSection section, int cx, int cy, int cz) {

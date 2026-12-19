@@ -3,6 +3,9 @@ layout(binding = 0, std140) uniform SceneUniform {
     ivec3 baseSectionPos;
     uint frameId;
     vec3 cameraSubPos;
+    //Distances from the camera to the vanilla chunk square edges:
+    //x = -X, y = +X, z = -Z, w = +Z, in blocks.
+    vec4 vanillaBounds;
 };
 
 //TODO: see if making the stride 2*4*4 bytes or something cause you get that 16 byte write

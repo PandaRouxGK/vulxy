@@ -193,7 +193,7 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
     quad.face = face;
 }
 
-vec4 getQuadCornerPos(in QuadData quad, uint cornerId) {
+vec3 getQuadCornerPoint(in QuadData quad, uint cornerId) {
     uvec2 cornerBits = uvec2((cornerId>>1)&1u, cornerId&1u);
     vec2 cornerMask = vec2(cornerBits)*quad.lodScale;
     vec3 point = quad.basePoint + swizzelDataAxis(quad.axis,vec3(quad.quadSizeAddin*cornerMask,0));
@@ -206,7 +206,11 @@ vec4 getQuadCornerPos(in QuadData quad, uint cornerId) {
         //The drop is a distance in blocks, never scaled by lodScale.
         point.y -= float(drop) / 128.0;
     }
+    return point;
+}
 
+vec4 getQuadCornerPos(in QuadData quad, uint cornerId) {
+    vec3 point = getQuadCornerPoint(quad, cornerId);
     vec4 pos = MVP * vec4(point, 1.0f);
     pos.xy += taaOffset*pos.w;
     return pos;

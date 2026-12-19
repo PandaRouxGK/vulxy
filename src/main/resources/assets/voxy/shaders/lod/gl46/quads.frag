@@ -28,6 +28,8 @@ layout(location = 1) in vec2 uv;
 #endif
 //View-axis distance in blocks, sent by the vertex shader.
 layout(location = 2) in float viewDistance;
+//Fragment position relative to the camera along world X and Z.
+layout(location = 3) in vec2 camRelXZ;
 
 //Width of the band behind the vanilla border over which the water colour becomes the
 //vanilla water colour. -Dvoxy.waterBand sets it, 64 by default.
@@ -245,6 +247,16 @@ void main() {
     //#endif
 
     if (any(notEqual(clamp(tile, vec2(0), vec2((interData.x>>8)&0xFu, (interData.x>>12)&0xFu)), tile))) {
+        VOXY_DISCARD_FRAGMENT();
+    }
+
+    //The vanilla chunks already fill their render square: the LOD sea bed and
+    //water sheets under them are coarse stand-ins and poked through the vanilla
+    //water surface (the sea bed is above the real floor, the sheet blends over
+    //the real water). Draw the LOD only outside that square, so the near world
+    //stays pure vanilla and the hand-off happens at the real chunk edge.
+    if (camRelXZ.x > -vanillaBounds.x && camRelXZ.x < vanillaBounds.y &&
+        camRelXZ.y > -vanillaBounds.z && camRelXZ.y < vanillaBounds.w) {
         VOXY_DISCARD_FRAGMENT();
     }
 

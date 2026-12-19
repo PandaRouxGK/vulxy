@@ -60,6 +60,8 @@ layout(location = 1) out vec2 uv;
 //the water over the band that meets the vanilla world; gl_FragCoord.w is not usable
 //for that in this pipeline, and the clip w of the corner is exactly that distance.
 layout(location = 2) out float viewDistance;
+//Fragment position relative to the camera, along world X and Z (blocks).
+layout(location = 3) out vec2 camRelXZ;
 
 #ifdef USE_NV_JANK
 #ifdef GL_NV_gpu_shader5
@@ -103,6 +105,7 @@ void main() {
     (getQuadCornerPos(quad, cornerId));
 
     viewDistance = getQuadCornerPos(quad, cornerId).w;
+    camRelXZ = getQuadCornerPoint(quad, cornerId).xz - cameraSubPos.xz;
 
 #ifdef VOXY_DEBUG_FLUID_QUAD_COUNT
     //Is any far water vertex submitted, and does it land in the frame? Two counters,
